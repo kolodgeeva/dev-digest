@@ -19,6 +19,7 @@ Reusable AI skills that provide specialized knowledge and workflows. Canonical l
 | [security](security/SKILL.md) | Full-stack | OWASP Top 10:2025, auth, injection, uploads, secrets |
 | [mermaid-diagram](mermaid-diagram/SKILL.md) | Shared | Mermaid diagrams in markdown (flowcharts, sequence, ERD, …) |
 | [engineering-insights](engineering-insights/SKILL.md) | Shared | Capture session learnings into per-package INSIGHTS.md (append-only) |
+| [sdd](sdd/SKILL.md) | Workflow | `/sdd <plan-slug>` — SDD execution runner: implement plan slices (multi-agent) → architecture-review + fix-iterate → plan-verify. Spec/plan creation stay manual (spec-creator, implementation-planner); test-writer off for token economy. |
 
 ## What Are Skills?
 
