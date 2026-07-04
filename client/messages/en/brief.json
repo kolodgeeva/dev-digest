@@ -22,5 +22,32 @@
     "blame": "blame",
     "noHistory": "No history available for this line.",
     "noCommits": "No commits found for this line."
+  },
+  "briefCard": {
+    "title": "PR Brief",
+    "generate": "Generate",
+    "generating": "Generating…",
+    "regenerate": "Regenerate",
+    "regenerating": "Regenerating…",
+    "empty": "No brief generated yet.",
+    "emptyHint": "Click Generate to build the brief from the PR's artifacts (intent, blast radius, diff stats).",
+    "stale": "may be stale — regenerate",
+    "focusTitle": "Review Focus — Read These First",
+    "risksTitle": "Risks",
+    "noFocus": "No focus items.",
+    "noRisks": "No risks identified.",
+    "findings": "{count} findings",
+    "blockers": " · {count} blockers",
+    "prScore": "PR SCORE",
+    "riskLevel": {
+      "approve": "Approve",
+      "comment": "Comment",
+      "request_changes": "Request changes"
+    },
+    "severity": {
+      "high": "HIGH",
+      "medium": "MED",
+      "low": "LOW"
+    }
   }
 }

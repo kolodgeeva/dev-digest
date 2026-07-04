@@ -59,4 +59,12 @@ export const prBrief = pgTable('pr_brief', {
     .primaryKey()
     .references(() => pullRequests.id, { onDelete: 'cascade' }),
   json: jsonb('json').notNull(),
+  /** The PR head SHA at the time the brief was computed (for stale detection). */
+  headSha: text('head_sha'),
+  /** Token counts + USD cost of the single structured LLM call. */
+  cost: jsonb('cost').$type<{ tokens_in: number; tokens_out: number; usd: number | null }>(),
+  /** When the brief was last computed (ISO-8601 string). */
+  computedAt: timestamp('computed_at', { withTimezone: true }),
+  /** Input sources that could not be resolved at compute time. */
+  missingInputs: jsonb('missing_inputs').$type<string[]>(),
 });

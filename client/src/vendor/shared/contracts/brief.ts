@@ -120,3 +120,76 @@ export const PrBrief = z.object({
   history: PrHistory,
 });
 export type PrBrief = z.infer<typeof PrBrief>;
+
+// ---- Why+Risk Brief (SPEC-02) ----
+// Distinct from the composed PrBrief above: the single-LLM-call brief rendered
+// by PrBriefCard. Named RiskBrief (after the `risk_brief` feature model) to
+// avoid colliding with PrBrief.
+
+export const RiskLevel = z.enum(['approve', 'comment', 'request_changes']);
+export type RiskLevel = z.infer<typeof RiskLevel>;
+
+// A grounded, clickable reference: a file ref (line optional) or an endpoint
+// ref (endpoint set, line null). `file` is always the repo-relative anchor.
+export const BriefRef = z.object({
+  file: z.string(),
+  line: z.number().int().nullable(),
+  endpoint: z.string().nullable(),
+});
+export type BriefRef = z.infer<typeof BriefRef>;
+
+export const BriefFocusItem = z.object({
+  ref: BriefRef,
+  why: z.string(),
+});
+export type BriefFocusItem = z.infer<typeof BriefFocusItem>;
+
+export const BriefRisk = z.object({
+  title: z.string(),
+  explanation: z.string(),
+  severity: RiskSeverity,
+  ref: BriefRef,
+});
+export type BriefRisk = z.infer<typeof BriefRisk>;
+
+export const RiskBrief = z.object({
+  what: z.string(),
+  why: z.string(),
+  risk_level: RiskLevel,
+  risks: z.array(BriefRisk),
+  review_focus: z.array(BriefFocusItem),
+});
+export type RiskBrief = z.infer<typeof RiskBrief>;
+
+export const BriefCost = z.object({
+  tokens_in: z.number().int(),
+  tokens_out: z.number().int(),
+  usd: z.number().nullable(),
+});
+export type BriefCost = z.infer<typeof BriefCost>;
+
+// GET /pulls/:id/brief — the persisted record, not the bare artifact: the card
+// needs head_sha for the stale indicator and cost/missing_inputs to survive a
+// reload. Null when no brief has been computed yet.
+export const GetBriefResponse = z
+  .object({
+    brief: RiskBrief,
+    head_sha: z.string(),
+    computed_at: z.string(),
+    cost: BriefCost,
+    missing_inputs: z.array(z.string()),
+  })
+  .nullable();
+export type GetBriefResponse = z.infer<typeof GetBriefResponse>;
+
+// POST /pulls/:id/brief/recompute
+export const RecomputeBriefResponse = z.object({
+  brief: RiskBrief,
+  cost: BriefCost,
+  grounding: z.object({
+    kept: z.number().int(),
+    dropped: z.array(z.object({ ref: BriefRef, reason: z.string() })),
+  }),
+  missing_inputs: z.array(z.string()),
+});
+export type RecomputeBriefResponse = z.infer<typeof RecomputeBriefResponse>;

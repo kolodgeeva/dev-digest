@@ -1,8 +1,17 @@
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../../db/client.js';
 import * as t from '../../../db/schema.js';
-import type { Intent } from '@devdigest/shared';
+import type { Intent, RiskBrief } from '@devdigest/shared';
 import type { PullRow } from '../../../db/rows.js';
+
+/** Persisted brief record — what GET /pulls/:id/brief returns. */
+export interface BriefRecord {
+  brief: RiskBrief;
+  head_sha: string;
+  computed_at: string;
+  cost: { tokens_in: number; tokens_out: number; usd: number | null };
+  missing_inputs: string[];
+}
 
 // ---- PR lookup (workspace-scoped) -----------------------------------------
 
@@ -65,4 +74,52 @@ export async function getIntent(db: Db, prId: string): Promise<Intent | undefine
   const [row] = await db.select().from(t.prIntent).where(eq(t.prIntent.prId, prId));
   if (!row) return undefined;
   return { intent: row.intent, in_scope: row.inScope, out_of_scope: row.outOfScope };
+}
+
+// ---- brief ----------------------------------------------------------------
+
+/** Read the stored brief record for a PR; returns undefined when none exists. */
+export async function getBrief(db: Db, prId: string): Promise<BriefRecord | undefined> {
+  const [row] = await db.select().from(t.prBrief).where(eq(t.prBrief.prId, prId));
+  if (!row || !row.headSha || !row.computedAt || !row.cost) return undefined;
+  const brief = row.json as RiskBrief;
+  return {
+    brief,
+    head_sha: row.headSha,
+    computed_at: row.computedAt.toISOString(),
+    cost: row.cost,
+    missing_inputs: (row.missingInputs as string[] | null) ?? [],
+  };
+}
+
+/** Upsert (insert-or-replace) the brief for a PR. */
+export async function upsertBrief(
+  db: Db,
+  prId: string,
+  brief: RiskBrief,
+  headSha: string,
+  cost: { tokens_in: number; tokens_out: number; usd: number | null },
+  missingInputs: string[],
+): Promise<void> {
+  const now = new Date();
+  await db
+    .insert(t.prBrief)
+    .values({
+      prId,
+      json: brief as unknown as Record<string, unknown>,
+      headSha,
+      cost,
+      computedAt: now,
+      missingInputs,
+    })
+    .onConflictDoUpdate({
+      target: t.prBrief.prId,
+      set: {
+        json: brief as unknown as Record<string, unknown>,
+        headSha,
+        cost,
+        computedAt: now,
+        missingInputs,
+      },
+    });
 }

@@ -1,6 +1,6 @@
 import type { Db } from '../../db/client.js';
 import * as t from '../../db/schema.js';
-import type { Finding, Intent, RunSummary, RunTrace } from '@devdigest/shared';
+import type { Finding, Intent, RiskBrief, RunSummary, RunTrace } from '@devdigest/shared';
 
 /**
  * A2 — review data-access. The ONLY layer touching the DB for the review
@@ -15,6 +15,7 @@ import type { Finding, Intent, RunSummary, RunTrace } from '@devdigest/shared';
 
 import type { FindingRow, PullRow } from '../../db/rows.js';
 export type { FindingRow, PullRow };
+export type { BriefRecord } from './repository/pull.repo.js';
 
 export type ReviewRow = typeof t.reviews.$inferSelect;
 
@@ -147,6 +148,22 @@ export class ReviewRepository {
 
   getIntent(prId: string): Promise<Intent | undefined> {
     return pullRepo.getIntent(this.db, prId);
+  }
+
+  // ---- brief --------------------------------------------------------------
+
+  getBrief(prId: string): ReturnType<typeof pullRepo.getBrief> {
+    return pullRepo.getBrief(this.db, prId);
+  }
+
+  upsertBrief(
+    prId: string,
+    brief: RiskBrief,
+    headSha: string,
+    cost: { tokens_in: number; tokens_out: number; usd: number | null },
+    missingInputs: string[],
+  ): Promise<void> {
+    return pullRepo.upsertBrief(this.db, prId, brief, headSha, cost, missingInputs);
   }
 
   // ---- observability: agent_runs + run_traces ----------------------------
