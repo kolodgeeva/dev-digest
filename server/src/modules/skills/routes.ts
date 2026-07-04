@@ -49,6 +49,12 @@ const ImportSkillBody = z
     message: 'Provide catalog_id (import from catalog) or body (import from markdown)',
   });
 
+/** Replace the skill's attached document set — repo-relative paths, order =
+ *  array index (Project Context Folder, SPEC-01). */
+const SetContextDocsBody = z.object({
+  paths: z.array(z.string().min(1)),
+});
+
 export default async function skillsRoutes(appBase: FastifyInstance) {
   const app = appBase.withTypeProvider<ZodTypeProvider>();
   const service = new SkillsService(app.container);
@@ -97,6 +103,24 @@ export default async function skillsRoutes(appBase: FastifyInstance) {
     if (!ok) throw new NotFoundError('Skill not found');
     return { ok: true };
   });
+
+  app.get('/skills/:id/context-docs', { schema: { params: IdParams } }, async (req) => {
+    const { workspaceId } = await getContext(app.container, req);
+    const docs = await service.contextDocs(workspaceId, req.params.id);
+    if (!docs) throw new NotFoundError('Skill not found');
+    return docs;
+  });
+
+  app.post(
+    '/skills/:id/context-docs',
+    { schema: { params: IdParams, body: SetContextDocsBody } },
+    async (req) => {
+      const { workspaceId } = await getContext(app.container, req);
+      const docs = await service.setContextDocs(workspaceId, req.params.id, req.body.paths);
+      if (!docs) throw new NotFoundError('Skill not found');
+      return docs;
+    },
+  );
 
   app.post('/skills/import', { schema: { body: ImportSkillBody } }, async (req, reply) => {
     const { workspaceId } = await getContext(app.container, req);

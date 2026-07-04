@@ -1,0 +1,39 @@
+{
+  "page": {
+    "crumbLab": "Skills Lab",
+    "crumbTitle": "Project Context",
+    "kicker": "Project Context",
+    "refresh": "Refresh",
+    "heading": "Project Context",
+    "headingPrefix": "Project Context — ",
+    "repoFallback": "this repo",
+    "subtitle": "Markdown documents discovered under this repo's specs/docs/insights folders (at any depth) — attach them to an agent or a skill in its editor.",
+    "docCount": "{count, plural, one {# document} other {# documents}}",
+    "filterPlaceholder": "Filter documents…",
+    "noMatches": "No documents match your filter.",
+    "noRepo": "Select a repo to see its documents.",
+    "loadError": "Couldn't load this repo's documents.",
+    "empty": {
+      "title": "No documents found",
+      "body": "Add markdown files under this repo's specs/, docs/, or insights/ folders (at any depth, configurable) and they'll show up here."
+    },
+    "detailEmpty": {
+      "title": "No document selected",
+      "body": "Pick a document from the list to preview it."
+    }
+  },
+  "row": {
+    "tokens": "{count, plural, one {# token} other {# tokens}}",
+    "usedBy": "used by {count, plural, =0 {no agents} one {# agent} other {# agents}}",
+    "preview": "Preview"
+  },
+  "preview": {
+    "loadError": "Couldn't load this document.",
+    "empty": "(empty file)"
+  },
+  "folderType": {
+    "specs": "specs",
+    "docs": "docs",
+    "insights": "insights"
+  }
+}

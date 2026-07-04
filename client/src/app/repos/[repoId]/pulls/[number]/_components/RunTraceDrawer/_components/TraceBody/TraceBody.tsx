@@ -42,8 +42,8 @@ export function TraceBody({ trace, findings }: { trace: RunTrace; findings: Find
                 <span style={s.specsNone}>{t("trace.config.none")}</span>
               ) : (
                 trace.specs_read.map((sp, i) => (
-                  <span key={i} className="mono" style={s.spec}>
-                    {sp}
+                  <span key={i} className="mono" style={s.spec} title={sp.path}>
+                    {sp.path} · {t("trace.config.specTokens", { count: sp.tokens })}
                   </span>
                 ))
               )}

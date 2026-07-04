@@ -111,6 +111,9 @@ Reply **in the language of the request** with:
   "tests deferred" noted.
 - Next steps for the user: review the diff, write tests (or re-enable test-writer), and
   `git commit` (needs their explicit approval; the `pr-self-review` hook still gates it).
+- **Offer a retrospective:** suggest running [workflow-retro](../workflow-retro/SKILL.md)
+  (`/workflow-retro`) to capture this run's agents/tokens/rounds, duplication & gaps, and
+  tuning for next time into `.claude/workflow-runs/`. Don't run it automatically — offer.
 
 ## Token-economy rules (this skill is a budget path)
 - **test-writer OFF** (step 4). **All workflow agents are already Sonnet** — no Opus in this

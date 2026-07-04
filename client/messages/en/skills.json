@@ -35,6 +35,7 @@
   "editor": {
     "tabs": {
       "config": "Config",
+      "context": "Context",
       "preview": "Preview"
     },
     "name": "Name",
@@ -54,7 +55,22 @@
     "newName": "Untitled skill",
     "version": "v{version}",
     "previewHint": "Rendered as the reviewing agent receives it.",
-    "previewEmpty": "Add a body in the Config tab to preview it."
+    "previewEmpty": "Add a body in the Config tab to preview it.",
+    "context": {
+      "title": "Project context to use",
+      "attachedCount": "{linked} of {total} attached",
+      "hint": "Documents inherited by any agent that uses this skill (paths only, never their text).",
+      "filterPlaceholder": "Filter documents…",
+      "tokenTotal": "{count, plural, one {# token} other {# tokens}} attached",
+      "tokens": "{count, plural, one {# token} other {# tokens}}",
+      "noRepo": "Select a repo to see its documents.",
+      "empty": "No markdown documents found for this repo.",
+      "folderType": {
+        "specs": "specs",
+        "docs": "docs",
+        "insights": "insights"
+      }
+    }
   },
   "drawer": {
     "title": "Add a skill",

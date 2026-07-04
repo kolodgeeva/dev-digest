@@ -67,6 +67,12 @@ const SetSkillsBody = z
     message: 'Provide skill_ids (set/reorder) or skill_id (link one)',
   });
 
+/** Replace the agent's attached document set — repo-relative paths, order =
+ *  array index (Project Context Folder, SPEC-01). */
+const SetContextDocsBody = z.object({
+  paths: z.array(z.string().min(1)),
+});
+
 export default async function agentsRoutes(appBase: FastifyInstance) {
   const app = appBase.withTypeProvider<ZodTypeProvider>();
   const service = new AgentsService(app.container);
@@ -161,6 +167,24 @@ export default async function agentsRoutes(appBase: FastifyInstance) {
           : await service.linkSkill(workspaceId, req.params.id, body.skill_id!, body.order);
       if (!links) throw new NotFoundError('Agent not found');
       return links;
+    },
+  );
+
+  app.get('/agents/:id/context-docs', { schema: { params: IdParams } }, async (req) => {
+    const { workspaceId } = await getContext(app.container, req);
+    const docs = await service.contextDocs(workspaceId, req.params.id);
+    if (!docs) throw new NotFoundError('Agent not found');
+    return docs;
+  });
+
+  app.post(
+    '/agents/:id/context-docs',
+    { schema: { params: IdParams, body: SetContextDocsBody } },
+    async (req) => {
+      const { workspaceId } = await getContext(app.container, req);
+      const docs = await service.setContextDocs(workspaceId, req.params.id, req.body.paths);
+      if (!docs) throw new NotFoundError('Agent not found');
+      return docs;
     },
   );
 

@@ -5,7 +5,7 @@
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
-import type { AgentSkillLink, CommunitySkill, Skill, SkillType } from "@devdigest/shared";
+import type { AgentSkillLink, CommunitySkill, ContextAttachment, Skill, SkillType } from "@devdigest/shared";
 
 export function useSkills() {
   return useQuery({
@@ -106,5 +106,27 @@ export function useSetAgentSkills() {
       api.post<AgentSkillLink[]>(`/agents/${agentId}/skills`, { skill_ids: skillIds }),
     onSuccess: (_d, { agentId }) =>
       qc.invalidateQueries({ queryKey: ["agent-skills", agentId] }),
+  });
+}
+
+// ---- Skill project-context attachments (Skill Editor, SPEC-01) ------------
+// Paths + order only, never text; inherited by any agent that uses the skill.
+
+export function useSkillContextDocs(skillId: string | null | undefined) {
+  return useQuery({
+    queryKey: ["skill-context-docs", skillId],
+    queryFn: () => api.get<ContextAttachment[]>(`/skills/${skillId}/context-docs`),
+    enabled: !!skillId,
+  });
+}
+
+/** Replace the skill's ordered set of attached documents (`paths`, order = index). */
+export function useSetSkillContextDocs() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ skillId, paths }: { skillId: string; paths: string[] }) =>
+      api.post<ContextAttachment[]>(`/skills/${skillId}/context-docs`, { paths }),
+    onSuccess: (_d, { skillId }) =>
+      qc.invalidateQueries({ queryKey: ["skill-context-docs", skillId] }),
   });
 }

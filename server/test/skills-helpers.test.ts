@@ -67,6 +67,7 @@ describe('toSkillDto', () => {
       enabled: true,
       version: 3,
       evidence_files: null,
+      context_docs: [],
     });
   });
 });

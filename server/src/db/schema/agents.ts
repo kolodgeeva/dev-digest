@@ -61,3 +61,21 @@ export const agentSkills = pgTable(
   },
   (t) => ({ pk: primaryKey({ columns: [t.agentId, t.skillId] }) }),
 );
+
+/**
+ * Project Context Folder (SPEC-01) — documents (repo-relative markdown paths)
+ * manually attached to an agent. Only the path + significant order are stored,
+ * NEVER the document text (AC-10); the run-time resolver reads the current
+ * on-disk content from the repo clone. Mirrors `agent_skills`' shape/ordering.
+ */
+export const agentContextDocs = pgTable(
+  'agent_context_docs',
+  {
+    agentId: uuid('agent_id')
+      .notNull()
+      .references(() => agents.id, { onDelete: 'cascade' }),
+    path: text('path').notNull(),
+    order: integer('order').notNull().default(0),
+  },
+  (t) => ({ pk: primaryKey({ columns: [t.agentId, t.path] }) }),
+);

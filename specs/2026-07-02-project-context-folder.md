@@ -100,9 +100,9 @@ implementation against a spec and block merge; here the reviewer only *reads* th
 
 **Discovery (reader)**
 - **AC-1 (US-1)** — WHEN the Project Context page is opened for a repo, the system SHALL list
-  every `.md` file whose path matches `**/{specs,docs,insights}/**/*.md` within the repo
-  clone, each with its repo-relative path and its source-folder badge (`specs`/`docs`/
-  `insights`). · verify: it
+  every `.md` file whose path matches `**/{specs,docs,insights}/**/*.md` (a specs/docs/insights
+  folder at ANY depth) within the repo clone, each with its repo-relative path and its
+  source-folder badge (`specs`/`docs`/`insights`). · verify: it
 - **AC-2 (US-1)** — WHERE a repo configures root folder names differing from the default
   (`specs`,`docs`,`insights`), the system SHALL scope discovery to exactly that repo's
   configured names and map each discovered document to its configured `folderType` (the fixed
@@ -348,3 +348,8 @@ sections above:
 5. **Mockup analytics** — "Used by N agents" is in scope (display-only, from attachment
    metadata); the "Indexed … chunks" and "COVERAGE" ring are **deferred/display-only** and not
    required for core behavior (Goals / Non-goals).
+
+**Note (2026-07-04) — discovery is any-depth.** AC-1's glob `**/{specs,docs,insights}/**/*.md`
+means a specs/docs/insights folder at ANY depth (e.g. `server/specs/x.md`), not only a
+root-level folder. The initial implementation matched root-level only; corrected to walk the
+whole clone (skipping build/VCS/dependency dirs) and keep only `.md` under a configured root.

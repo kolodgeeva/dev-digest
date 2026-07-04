@@ -32,3 +32,20 @@ export const skillVersions = pgTable(
   },
   (t) => ({ pk: primaryKey({ columns: [t.skillId, t.version] }) }),
 );
+
+/**
+ * Project Context Folder (SPEC-01) — documents (repo-relative markdown paths)
+ * manually attached to a skill; inherited by every agent that links the skill
+ * (if enabled). Only the path + order are stored, never text (AC-10).
+ */
+export const skillContextDocs = pgTable(
+  'skill_context_docs',
+  {
+    skillId: uuid('skill_id')
+      .notNull()
+      .references(() => skills.id, { onDelete: 'cascade' }),
+    path: text('path').notNull(),
+    order: integer('order').notNull().default(0),
+  },
+  (t) => ({ pk: primaryKey({ columns: [t.skillId, t.path] }) }),
+);
