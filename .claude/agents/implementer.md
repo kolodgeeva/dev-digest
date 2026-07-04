@@ -85,6 +85,18 @@ skills via the `Skill` tool, judging your change against their rules:
 A file can match several rows — apply all of them. The plan's "Skills per task" section lists
 the same skills; the plan is authoritative if it adds more.
 
+**UI wiring pre-flight (client) — do this or it breaks at runtime.** When your slice adds a
+**sidebar nav item** or an **editor tab**, complete the FULL wiring. These are runtime-only:
+`pnpm typecheck` and unit tests do NOT catch a miss (they bit us 4× on Project Context).
+- **Nav item:** add it in `client/src/vendor/ui/nav.ts`, map its path in `activeKeyFor()`
+  (`components/app-shell/helpers.ts`), AND add its label under `nav.<key>` in every
+  `messages/*/shell.json` — a missing label throws `MISSING_MESSAGE: shell.nav.<key>` that
+  white-screens EVERY route (the shell renders `t(\`nav.${key}\`)` everywhere), not just the new page.
+- **Editor tab:** register it in the editor's `TABS` + the render switch AND add its key to the
+  `VALID_TABS` whitelist in the owning page/hook (e.g. `app/agents/[id]/_lib/useAgentEditorPage.ts`,
+  `skills/_components/SkillsView/SkillsView.tsx`) — an unlisted `?tab=` value silently clamps back
+  to the default tab (the click "does nothing"). See the 2026-07-04 entry in `client/INSIGHTS.md`.
+
 ## 5. Step 4 — Write the code
 
 Work one task at a time, in dependency order:

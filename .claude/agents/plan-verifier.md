@@ -89,6 +89,15 @@ task check: for **each `AC-N`** in that spec, confirm the chain **AC-N → plan 
 - Stay traceability-only: you check that each AC is *addressed*, not that its behaviour is
   correct (that's the tests' and `pr-self-review`'s job). Judge the `verify:` lane only as
   "a matching `[TEST-*]` task/ test exists", not whether the test is good.
+- **Check the AC's concrete clause, not just presence.** When an `AC-N` states a specific,
+  verifiable clause — a **glob** (`**/{specs,docs,insights}/**/*.md`), a **threshold**
+  (`≈4000 tokens`), an **ordering** (agent docs first, then skills), an **enum**, a status
+  code — read the implementing code and confirm it visibly honors THAT clause, not merely that
+  related code exists. If the code plainly contradicts it (e.g. the AC's glob is *any-depth*
+  but discovery only walks a root-level folder), mark the AC **PARTIAL** and name the mismatch,
+  even when the file/route exists and is wired. This is still traceability — "is the
+  requirement actually addressed?" — you flag a visible contradiction, you do NOT run the code
+  or judge general correctness.
 
 ## 5. Three-level verification
 

@@ -80,6 +80,11 @@ This choice changes how you write the **File ownership** section (§6.10). Do no
 ask, and wait for the answer. If told to proceed without answers, state the assumptions you
 made and lower confidence.
 
+**For UI features, ask for the design** — a mockup image/link or a description of the intended
+layout. The spec usually pins *behavior*, not *visual structure*, so without a design reference
+an implementer invents a layout that may not match what the user pictured, forcing a redesign
+pass. Thread whatever you get into the owning UI slice as a **Design reference** (§6).
+
 ## 2. Hard rules
 
 - You **only plan the implementation**. You NEVER author specs/requirements. You NEVER edit,
@@ -167,7 +172,11 @@ under `git rev-parse --show-toplevel` — never `~/.claude/plans/`) with these f
 4. **Scope** — in scope / out of scope (as confirmed with the user).
 5. **Module map consulted** — which packages/modules and why.
 6. **Insights to respect** — bullets pulled from `INSIGHTS.md`, each with `path:line`.
-7. **Files to modify / create** — grouped per package; only real, verified paths.
+7. **Files to modify / create** — grouped per package; only real, verified paths. **For any
+   UI slice, add a `Design reference`**: the mockup image/link (or a one-line layout
+   description) the implementer must match, or explicitly `layout: TBD` when none was provided.
+   A UI slice with no design reference is where flat-list-vs-master-detail divergences (and a
+   later redesign pass) come from.
 8. **Ordered task checklist** — each item `[ ]` with a label
    `[SERVER]`/`[CLIENT]`/`[SHARED]`/`[TEST-UNIT]`/`[TEST-IT]`, its dependencies (what must
    land first), and — when a spec exists — the **`AC-N` (and `US-N`) it satisfies**, so
