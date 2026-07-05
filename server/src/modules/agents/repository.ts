@@ -1,7 +1,7 @@
 import { and, asc, desc, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import * as t from '../../db/schema.js';
-import type { CiFailOn, Provider, ReviewStrategy } from '@devdigest/shared';
+import type { CiFailOn, ContextAttachment, Provider, ReviewStrategy } from '@devdigest/shared';
 import { DEFAULT_AGENT_DESCRIPTION, INITIAL_AGENT_VERSION } from './constants.js';
 import { isConfigChange } from './helpers.js';
 
@@ -147,6 +147,7 @@ export class AgentsRepository {
 
   private async snapshotVersion(row: AgentRow, version: number): Promise<void> {
     const skills = await this.skillIdsForAgent(row.id);
+    const contextDocs = await this.contextDocs(row.id);
     await this.db
       .insert(t.agentVersions)
       .values({
@@ -161,6 +162,9 @@ export class AgentsRepository {
           ci_fail_on: row.ciFailOn,
           repo_intel: row.repoIntel,
           skills,
+          // Snapshot of the agent's OWN attachments at this version (SPEC-01);
+          // inherited skill docs are resolved live from the linked skills.
+          context_docs: contextDocs,
         },
       })
       .onConflictDoNothing();
@@ -232,5 +236,31 @@ export class AgentsRepository {
     await this.db
       .insert(t.agentSkills)
       .values(skillIds.map((skillId, i) => ({ agentId, skillId, order: i })));
+  }
+
+  // ---- agent_context_docs (Project Context Folder — SPEC-01) --------------
+
+  /** Documents attached directly to this agent, in `order` ascending. Paths
+   *  only — text is never stored (AC-10). */
+  async contextDocs(agentId: string): Promise<ContextAttachment[]> {
+    const rows = await this.db
+      .select({ path: t.agentContextDocs.path, order: t.agentContextDocs.order })
+      .from(t.agentContextDocs)
+      .where(eq(t.agentContextDocs.agentId, agentId))
+      .orderBy(asc(t.agentContextDocs.order));
+    return rows;
+  }
+
+  /**
+   * Replace the full set of attached documents for an agent with `paths`,
+   * assigning order = index (mirrors `setSkills`). Used by the agent editor's
+   * Context tab (toggle + reorder + save).
+   */
+  async setContextDocs(agentId: string, paths: string[]): Promise<void> {
+    await this.db.delete(t.agentContextDocs).where(eq(t.agentContextDocs.agentId, agentId));
+    if (paths.length === 0) return;
+    await this.db
+      .insert(t.agentContextDocs)
+      .values(paths.map((path, i) => ({ agentId, path, order: i })));
   }
 }

@@ -57,6 +57,14 @@ export const MemoryPulled = z.object({
 });
 export type MemoryPulled = z.infer<typeof MemoryPulled>;
 
+/** One project-context document actually injected into the `## Project
+    context` prompt slot; reported in `RunTrace.specs_read` (SPEC-01). */
+export const SpecRead = z.object({
+  path: z.string(),
+  tokens: z.number().int(),
+});
+export type SpecRead = z.infer<typeof SpecRead>;
+
 export const RunStats = z.object({
   duration_ms: z.number().int(),
   tokens_in: z.number().int(),
@@ -83,7 +91,7 @@ export const RunTrace = z.object({
   tool_calls: z.array(ToolCall),
   raw_output: z.string(),
   memory_pulled: z.array(MemoryPulled),
-  specs_read: z.array(z.string()),
+  specs_read: z.array(SpecRead),
   log: z.array(RunLogLine),
 });
 export type RunTrace = z.infer<typeof RunTrace>;

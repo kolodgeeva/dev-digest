@@ -4,6 +4,7 @@ import type {
   AgentSkillLink,
   AgentVersion,
   CiFailOn,
+  ContextAttachment,
   ModelInfo,
   Provider,
   ReviewStrategy,
@@ -57,12 +58,13 @@ export class AgentsService {
 
   async list(workspaceId: string): Promise<Agent[]> {
     const rows = await this.repo.list(workspaceId);
-    return rows.map(toAgentDto);
+    return Promise.all(rows.map(async (row) => toAgentDto(row, await this.repo.contextDocs(row.id))));
   }
 
   async get(workspaceId: string, id: string): Promise<Agent | undefined> {
     const row = await this.repo.getById(workspaceId, id);
-    return row ? toAgentDto(row) : undefined;
+    if (!row) return undefined;
+    return toAgentDto(row, await this.repo.contextDocs(row.id));
   }
 
   /** Delete an agent (and its versions/skill-links, via cascade). */
@@ -105,7 +107,32 @@ export class AgentsService {
       ...(patch.repo_intel !== undefined ? { repoIntel: patch.repo_intel } : {}),
       ...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
     });
-    return row ? toAgentDto(row) : undefined;
+    if (!row) return undefined;
+    return toAgentDto(row, await this.repo.contextDocs(row.id));
+  }
+
+  // ---- Project-context attachments (agent's own — SPEC-01) -----------------
+
+  /** Documents attached directly to this agent, in significant order. */
+  async contextDocs(workspaceId: string, agentId: string): Promise<ContextAttachment[] | undefined> {
+    const agent = await this.repo.getById(workspaceId, agentId);
+    if (!agent) return undefined;
+    return this.repo.contextDocs(agentId);
+  }
+
+  /**
+   * Replace the agent's attached document set (paths + significant order,
+   * never text — AC-10). Order = array index, mirroring `setSkills`.
+   */
+  async setContextDocs(
+    workspaceId: string,
+    agentId: string,
+    paths: string[],
+  ): Promise<ContextAttachment[] | undefined> {
+    const agent = await this.repo.getById(workspaceId, agentId);
+    if (!agent) return undefined;
+    await this.repo.setContextDocs(agentId, paths);
+    return this.repo.contextDocs(agentId);
   }
 
   /**

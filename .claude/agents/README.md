@@ -13,20 +13,43 @@ roles are kept separate from the implementer so each has a single, narrow remit:
 ```
 researcher ──(facts, prior art)──┐
                                  ▼
-        planner ──> .claude/plans/<slug>.md ──> implementer ×N (parallel slices)
+  spec-creator ──> specs/<YYYY-MM-DD>-<slug>.md ──┐   (you review → Status: approved)
+                                             ▼
+  implementation-planner ──> .claude/plans/<slug>.md ──> implementer ×N (parallel slices)
                                                      │
-                          ┌──────────────────────────┼──────────────────────────┐
-                          ▼                           ▼                           ▼
-                  test-writer            architecture-reviewer / plan-verifier   doc-writer
-              (authors the tests)         (review the diff, no edits)        (documents it)
+                          architecture-reviewer  +  pr-self-review / /code-review   ← structure + BUGS
+                                                     │   (read-only, run in parallel; fix CRITICAL)
+                                                     ▼
+                                              test-writer   (lanes from the spec's AC `verify:`)
+                                                     ▼
+                                              plan-verifier   ← FINAL gate: spec→plan→code traceability
+                                                     ▼
+                                              doc-writer (optional)
 ```
+
+### Recommended run order (SDD)
+
+1. **`spec-creator`** → writes `specs/<date>-<slug>.md`; you review and set `Status: approved`.
+2. **`implementation-planner`** → writes `.claude/plans/<slug>.md`, consuming the spec (it does
+   **not** re-interview settled scope); pick multi-agent vs single-agent when it asks.
+3. **`implementer` ×N** (separate chat) → build the slices.
+4. **`architecture-reviewer`** *and* **`pr-self-review` / `/code-review`** → run right after
+   implementers, in parallel (both read-only). `architecture-reviewer` checks **layering only**;
+   the **bug/correctness gate is `pr-self-review`** (already enforced at commit by a PreToolUse
+   hook) or the `/code-review` skill. Fix any CRITICAL before proceeding.
+5. **`test-writer`** → authors the `[TEST-*]` tasks, reusing each AC's declared `verify:` lane.
+6. **`plan-verifier`** → run **last** (after tests), so it sees production *and* test tasks in
+   one pass and closes the spec→plan→code loop. Running it before `test-writer` would falsely
+   flag every `[TEST-*]` task as MISSING; if you want an early production-only completeness
+   check, point it at the plan's **production-tasks** sub-list.
 
 ## Catalog
 
 | Agent | Model | Tools | Role |
 |---|---|---|---|
 | [`researcher`](researcher.md) | sonnet | Read, Grep, Glob, Bash, WebSearch, WebFetch | Read-only investigator — finds facts in the codebase **and** on the web, returns a structured, source-cited report. Never edits. |
-| [`planner`](planner.md) | opus | Read, Grep, Glob, Bash, WebSearch, WebFetch, Write, Skill | Builds a structured **Development Plan** before any code is written. Module-aware, folds in INSIGHTS.md, assigns skills per task, partitions work into non-overlapping file-ownership slices. Writes only `.claude/plans/<slug>.md`. |
+| [`spec-creator`](spec-creator.md) | opus | Read, Grep, Glob, Bash, WebSearch, WebFetch, Write, Edit, Skill, Agent | Authors feature **specifications** for SDD (the requirements doc, before any plan/code). Interviews the user, analyzes the design for gaps / corner cases / cross-module seams / UX, writes testable **EARS** acceptance criteria. Writes only under top-level `specs/` (filename `<YYYY-MM-DD>-<slug>.md`, in-doc `SPEC-NN` ID auto-incremented); specs authored in English; can update status/Supersedes. Upstream of `implementation-planner`. |
+| [`implementation-planner`](implementation-planner.md) | opus | Read, Grep, Glob, Bash, WebSearch, WebFetch, Write, Skill | Turns an already-specified feature into a structured **Implementation Plan** before any code is written — it does NOT author the spec, it verifies/clarifies the given requirements. Module-aware, folds in INSIGHTS.md, assigns skills per task. Asks up front for multi-agent (parallel slices) vs single-agent (one ordered pass). Writes only `.claude/plans/<slug>.md`. |
 | [`implementer`](implementer.md) | sonnet | Read, Grep, Glob, Bash, Edit, Write, Skill | Implements **one slice** of a plan (backend or UI), in parallel with other implementers on the same branch. Applies the right skills per file type, reads module INSIGHTS.md just-in-time, makes tests pass. Self-reviews only its own diff. |
 | [`test-writer`](test-writer.md) | sonnet | Read, Grep, Glob, Bash, Edit, Write, Skill | Authors automated tests for backend (Fastify + Drizzle + Vitest) **and** frontend (Next.js + React + RTL + Vitest). Typological not exhaustive; mocks only at boundaries. Runs the right test lane and iterates until green. |
 | [`architecture-reviewer`](architecture-reviewer.md) | sonnet | Read, Grep, Glob, Bash, Skill | Read-only review of layering — onion (backend) and frontend dependency direction — scoped strictly to the current diff. Flags `CRITICAL`/`WARNING`/`SUGGESTION`; cites and recommends, never edits. |
@@ -43,11 +66,59 @@ answer is the worst outcome. Has no Edit/Write/Agent tools by design; Bash is li
 read-only inspection. Use for "find out…", "research…", "where in the code…", "is there
 prior art for…".
 
-## `planner`
+## `spec-creator`
 
-Turns a feature request into a single, machine-consumable Development Plan that one or
-more `implementer`s execute. Key design points:
+Authors the **specification** — the requirements document that comes **before** any plan or
+code, and the direct input to `implementation-planner` (which refuses to author specs). Key
+design points:
 
+- **Writes ONLY under top-level `specs/`** (`<repo-root>/specs/`, from
+  `git rev-parse --show-toplevel`) — never `docs/specs/`, per-package `*/specs/`,
+  `.claude/plans/`, or code. The restriction is enforced in the agent body (prose), like
+  `implementation-planner`'s single-file rule; it verifies the target path before writing.
+- **Interview-first**: restates the feature, asks 2–4 clarifying questions, and surfaces
+  its design-analysis findings as recommendations for the user to accept/reject. Unresolved
+  questions become `[NEEDS CLARIFICATION: …]` blocks in the spec — it never guesses a
+  requirement into existence.
+- **Design analysis**: hunts for gaps, corner/edge cases, cross-module interactions, and UX
+  improvements across the user's description/links, in-repo design docs, existing code +
+  `repo-intel`, prior `specs/**` + `.claude/plans/**`, and the **relevant** `INSIGHTS.md`
+  only (root + the touched package(s), never unrelated packages).
+- **Delegates investigation to `researcher`**: when it needs prior art / external-API
+  behavior / an unclear codebase corner, it spawns the read-only `researcher` (via `Agent`),
+  with a small parallel fan-out only for genuinely independent questions. It stays the sole
+  author of the spec.
+- **EARS acceptance criteria + traceability**: every `AC-N` is one testable
+  `WHEN/WHILE/IF…THEN/WHERE … SHALL` statement (trigger + reaction), cites the `US-n` it
+  satisfies, and names its verification lane (`unit` / `it` / `e2e`); stories `US-N` and edge
+  cases `EC-N` are numbered so coverage is traceable by `plan-verifier`.
+- **EARS self-check + final self-check** gates: one trigger+reaction per AC (compounds
+  split), no vague verbs, every `US-N` covered, no implementation detail leaked, all open
+  questions captured as `[NEEDS CLARIFICATION]` — run before the file is written.
+- **Canonical spec template**, **authored in English**, filename `<YYYY-MM-DD>-<slug>.md`
+  (today's date + feature name) with an in-doc `SPEC-NN` ID (globally auto-incremented
+  across the `specs/` tree) and a `draft → approved → implemented` status lifecycle; can
+  `Edit` an existing spec to advance status or set `Supersedes`. Keeps implementation detail
+  out of the spec.
+
+## `implementation-planner`
+
+Turns an **already-specified** feature into a single, machine-consumable Implementation
+Plan that one or more `implementer`s execute. It plans **how** to build; it does **not**
+author the specification. Key design points:
+
+- **Does not write specs**: the requirements are an input it **verifies** for
+  completeness/consistency, **clarifies** with the user where ambiguous, and **improves**
+  with explicit recommendations (the user decides) — it never invents scope.
+- **Consumes the spec instead of re-interviewing**: when a `spec-creator` spec exists, it
+  reads the `US-N`/`AC-N`/`EC-N` as authoritative and only asks about open
+  `[NEEDS CLARIFICATION]` blocks, genuine implementation-level ambiguities, and the execution
+  mode — it does not repeat the scope/DoD interview the spec already ran.
+- **Traces spec → plan**: each task cites the `AC-N` it satisfies and every spec `AC-N` maps
+  to at least one task, so `plan-verifier` can later close the spec→plan→code loop.
+- **Asks the execution mode up front**: multi-agent (non-overlapping parallel
+  file-ownership slices) vs single-agent (one ordered start-to-finish pass). This choice
+  drives the plan's File-ownership section.
 - **Plan is a persistent artifact** on disk (`.claude/plans/<slug>.md`), not just
   context — so it survives truncation and is the single source of truth for executors.
 - **Module-aware**: reads root + per-package `AGENTS.md`, knows every package and the
@@ -55,12 +126,13 @@ more `implementer`s execute. Key design points:
 - **Hybrid insights (planning-time half)**: folds relevant `INSIGHTS.md` lessons into
   the matching plan tasks.
 - **Assigns skills per task**, reusing the canonical "file path → skills" routing table
-  from `pr-self-review/SKILL.md`, each skill rendered as a link to its `SKILL.md`. The
-  planner's `skills:` preload is a **superset** of the implementer's (full backend + UI
-  + cross-cutting set, plus `mermaid-diagram`) because it must reason over the full
-  content of every skill the implementer will use.
-- **Non-overlapping file-ownership slices** so parallel implementers never collide on a
-  shared branch.
+  from `pr-self-review/SKILL.md`, each skill rendered as a link to its `SKILL.md`. It
+  **preloads only the skills it reasons over to slice** (`onion-architecture`,
+  `frontend-architecture`, `mermaid-diagram`); every other skill is *assigned* to a task as
+  a link and invoked just-in-time by the implementer, so the planner doesn't pay to load the
+  full set on every spawn (needs another skill? it invokes it on demand via `Skill`).
+- **Non-overlapping file-ownership slices** (multi-agent) so parallel implementers never
+  collide on a shared branch.
 - Read-only except for the plan file; never edits production code.
 
 ## `implementer`
@@ -124,16 +196,20 @@ design points:
 
 ## `plan-verifier`
 
-Read-only **requirements-traceability** against a Development Plan — answers "was each
+Read-only **requirements-traceability** against an Implementation Plan — answers "was each
 task actually built?", nothing about quality or architecture (that's
-`architecture-reviewer`). Key design points:
+`architecture-reviewer`). Run it **last** (after `test-writer`) so it sees production and
+test tasks in one pass. Key design points:
 
 - **Caller must name the plan slug** (`.claude/plans/<slug>.md`); with none given it lists
   `.claude/plans/` and asks rather than assuming a default.
-- Parses the plan's task checklist (§6), file-ownership (§8), and acceptance criteria
-  (§9), enumerating every task as a row.
+- Parses the plan's task checklist, file-ownership, and acceptance criteria (by heading, not
+  hard-coded numbers), enumerating every task as a row.
 - **Three-level check** per task: L1 file exists, L2 substantive (not a stub/TODO), L3
   wired (imported/registered/exported/called).
+- **Closes the spec→plan→code loop**: when the plan cites a `Spec: SPEC-NN`, it adds a
+  second table tracing each spec `AC-N` → covering task → code, flagging any `UNTRACED` AC
+  (a spec requirement that no plan task covers). UNTRACED/MISSING ACs are blocking.
 - Output is a traceability table with `COVERED` / `PARTIAL` / `MISSING` status and a
   `file:line` evidence cite for every COVERED row; **any MISSING is blocking**.
 - **Honest**: distinguishes "verified absent" from "couldn't check" and never marks
@@ -174,8 +250,8 @@ every spawn re-reads the plan + patterns from scratch. Spawning is the expensive
   scope spans unfamiliar, disjoint areas; 3 is the ceiling and rarely justified —
   overlapping explorers re-derive the same facts and each returns a large report.
 - **Don't double-plan.** If exploration already produced a concrete, file-level
-  blueprint, write the plan from it directly and skip the `planner` agent. Use `planner`
-  only when the design is genuinely non-trivial or contested.
+  blueprint, write the plan from it directly and skip the `implementation-planner` agent.
+  Use `implementation-planner` only when the design is genuinely non-trivial or contested.
 - **One verification pass.** `architecture-reviewer` and `plan-verifier` each re-read the
   whole diff. Run the one that matches the risk; run both only for large/structural
   changes.
@@ -199,8 +275,8 @@ every spawn re-reads the plan + patterns from scratch. Spawning is the expensive
   (claude-code Issue #49835, makes the skill undiscoverable). Route file→skill via a
   table in the agent's prompt body instead.
 - The canonical file→skill routing table lives once in
-  [`../skills/pr-self-review/SKILL.md`](../skills/pr-self-review/SKILL.md); `planner` and
-  `implementer` embed copies. Change all three in lockstep.
+  [`../skills/pr-self-review/SKILL.md`](../skills/pr-self-review/SKILL.md);
+  `implementation-planner` and `implementer` embed copies. Change all three in lockstep.
 
 ## Sources & best practices applied
 

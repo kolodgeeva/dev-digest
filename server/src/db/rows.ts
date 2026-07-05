@@ -11,8 +11,10 @@ import * as t from './schema.js';
  */
 export type AgentRow = typeof t.agents.$inferSelect;
 export type AgentVersionRow = typeof t.agentVersions.$inferSelect;
+export type AgentContextDocRow = typeof t.agentContextDocs.$inferSelect;
 export type SkillRow = typeof t.skills.$inferSelect;
 export type SkillVersionRow = typeof t.skillVersions.$inferSelect;
+export type SkillContextDocRow = typeof t.skillContextDocs.$inferSelect;
 export type ConventionRow = typeof t.conventions.$inferSelect;
 export type FindingRow = typeof t.findings.$inferSelect;
 export type PullRow = typeof t.pullRequests.$inferSelect;

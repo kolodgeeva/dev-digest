@@ -3,7 +3,7 @@
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
-import type { Agent, ModelInfo, Provider, ReviewStrategy } from "@devdigest/shared";
+import type { Agent, ContextAttachment, ModelInfo, Provider, ReviewStrategy } from "@devdigest/shared";
 
 export function useAgents() {
   return useQuery({
@@ -77,6 +77,28 @@ export function useDeleteAgent() {
       qc.invalidateQueries({ queryKey: ["agents"] });
       qc.removeQueries({ queryKey: ["agent", id] });
     },
+  });
+}
+
+// ---- Agent project-context attachments (Agent Editor → Context tab, SPEC-01) ----
+// Mirrors the agent<->skill link pair above: paths + order only, never text.
+
+export function useAgentContextDocs(agentId: string | null | undefined) {
+  return useQuery({
+    queryKey: ["agent-context-docs", agentId],
+    queryFn: () => api.get<ContextAttachment[]>(`/agents/${agentId}/context-docs`),
+    enabled: !!agentId,
+  });
+}
+
+/** Replace the agent's ordered set of attached documents (`paths`, order = index). */
+export function useSetAgentContextDocs() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ agentId, paths }: { agentId: string; paths: string[] }) =>
+      api.post<ContextAttachment[]>(`/agents/${agentId}/context-docs`, { paths }),
+    onSuccess: (_d, { agentId }) =>
+      qc.invalidateQueries({ queryKey: ["agent-context-docs", agentId] }),
   });
 }
 

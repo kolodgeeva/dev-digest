@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ContextAttachment } from './context.js';
 
 /**
  * Conformance, Onboarding, Eval, Memory, Conventions, Skills,
@@ -128,6 +129,9 @@ export const Skill = z.object({
   enabled: z.boolean(),
   version: z.number().int(),
   evidence_files: z.array(z.string()).nullish(),
+  // Project-context documents (paths + order, never text) attached to this
+  // skill; inherited by any agent that uses the skill (SPEC-01).
+  context_docs: z.array(ContextAttachment).default([]),
 });
 export type Skill = z.infer<typeof Skill>;
 
@@ -182,6 +186,10 @@ export const Agent = z.object({
   // Inject repo-intel context (repo skeleton + callers + rank note) into this
   // agent's review prompt. Default on; gated again by the global flag.
   repo_intel: z.boolean().default(true),
+  // Project-context documents (paths + order, never text) attached directly
+  // to this agent; injected alongside those inherited from its enabled
+  // skills, deduped (SPEC-01).
+  context_docs: z.array(ContextAttachment).default([]),
 });
 export type Agent = z.infer<typeof Agent>;
 
@@ -191,3 +199,32 @@ export const AgentSkillLink = z.object({
   order: z.number().int(),
 });
 export type AgentSkillLink = z.infer<typeof AgentSkillLink>;
+
+// The immutable config snapshot captured in `agent_versions` whenever an agent's
+// config changes (everything but `enabled`). Mirrors the shape written by the
+// agents repository — provider/model/prompt/output_schema/strategy/gate/repo_intel
+// plus the ordered skill ids linked at snapshot time. Used for reproducibility
+// (eval replays a past version) and for surfacing an agent's edit history.
+export const AgentVersionConfig = z.object({
+  provider: Provider,
+  model: z.string(),
+  system_prompt: z.string(),
+  output_schema: z.unknown().nullish(),
+  strategy: ReviewStrategy,
+  ci_fail_on: CiFailOn,
+  repo_intel: z.boolean(),
+  skills: z.array(z.string()),
+  // Snapshot of the agent's own project-context attachments at the time of
+  // this version (SPEC-01). Inherited skill docs are NOT snapshotted here —
+  // they resolve from the linked skills' own (live) context_docs.
+  context_docs: z.array(ContextAttachment).default([]),
+});
+export type AgentVersionConfig = z.infer<typeof AgentVersionConfig>;
+
+export const AgentVersion = z.object({
+  agent_id: z.string(),
+  version: z.number().int(),
+  config: AgentVersionConfig,
+  created_at: z.string(),
+});
+export type AgentVersion = z.infer<typeof AgentVersion>;

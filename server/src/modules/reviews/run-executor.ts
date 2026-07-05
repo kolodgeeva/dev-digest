@@ -1,5 +1,5 @@
 import type { Container } from '../../platform/container.js';
-import type { Provider, Review, RunTrace, UnifiedDiff } from '@devdigest/shared';
+import type { Provider, Review, RunTrace, SpecRead, UnifiedDiff } from '@devdigest/shared';
 import { reviewPullRequest, countBlockers } from '@devdigest/reviewer-core';
 import { skillPromptBlock } from '../skills/helpers.js';
 import { RunLogger } from '../../platform/run-logger.js';
@@ -202,6 +202,13 @@ export class ReviewRunExecutor {
       // vector); manual/extracted skills are trusted and pass through.
       const skillBlocks = await this.buildSkillBlocks(agent.id, runLog);
 
+      // Project Context Folder (SPEC-01) — the agent's own attached documents
+      // plus those inherited from its enabled skills, deduped, read from the
+      // clone, budget-applied. Independent of the repo-intel toggle above (a
+      // separate, always-attempted feature); degrades to empty when there's
+      // no clone / no attachments (never fails the run).
+      const { specs, specsRead } = await this.buildProjectContext(agent, repo, runLog);
+
       // ---- Engine: assemble → single-pass → grounding -----------------------
       // The pure review pipeline lives in @devdigest/reviewer-core (shared with
       // the CI runner). The service owns only I/O: repo-intel context resolution
@@ -225,6 +232,9 @@ export class ReviewRunExecutor {
         // Linked skills (enabled, ordered; untrusted sources pre-wrapped).
         // Omitted when the agent has none, preserving the prior prompt shape.
         ...(skillBlocks.length ? { skills: skillBlocks } : {}),
+        // Project-context documents (SPEC-01) — omitted entirely when empty so
+        // the prompt stays byte-identical to the pre-feature baseline (AC-14).
+        ...(specs.length ? { specs } : {}),
         // Stored intent (pre-classified; best-effort loaded in executeRuns).
         // Absent when no intent has been computed — the review is never blocked.
         ...(intent
@@ -306,7 +316,7 @@ export class ReviewRunExecutor {
         })),
         raw_output: outcome.raw,
         memory_pulled: [],
-        specs_read: [],
+        specs_read: specsRead,
         // Persisted log = the run's FULL event buffer (incl. shared pre-work:
         // diff load + intent), not just events recorded inside this method.
         log: runLog.logFor(runId),
@@ -406,6 +416,39 @@ export class ReviewRunExecutor {
       .map((s) => skillPromptBlock(s));
     if (blocks.length) runLog.info(`skills: ${blocks.length} linked skill(s) injected`);
     return blocks;
+  }
+
+  /**
+   * Project Context Folder (SPEC-01) — resolve the agent's own attached
+   * documents + those inherited from its enabled skills into the engine's
+   * `specs` slot, via `container.projectContext` (no `llm` import anywhere on
+   * this path — the zero-LLM guarantee, AC-19). Best-effort: any resolve
+   * failure degrades to an empty result, mirroring the repo-intel enrichment
+   * try/catch pattern above — a project-context problem must never fail the
+   * run (AC-16, EC-11).
+   */
+  private async buildProjectContext(
+    agent: AgentRow,
+    repo: typeof schema.repos.$inferSelect,
+    runLog: RunLogger,
+  ): Promise<{ specs: string[]; specsRead: SpecRead[] }> {
+    try {
+      const { specs, specsRead, skipped } = await this.container.projectContext.resolveForRun(
+        repo.id,
+        agent.id,
+      );
+      if (specsRead.length) {
+        const totalTokens = specsRead.reduce((n, s) => n + s.tokens, 0);
+        runLog.info(`project context: ${specsRead.length} document(s) injected (${totalTokens} token(s))`);
+      }
+      for (const s of skipped) {
+        runLog.info(`project context: skipped "${s.path}" — ${s.reason}`);
+      }
+      return { specs, specsRead };
+    } catch (err) {
+      runLog.info(`project context: resolve failed — ${(err as Error).message}`);
+      return { specs: [], specsRead: [] };
+    }
   }
 
   /**

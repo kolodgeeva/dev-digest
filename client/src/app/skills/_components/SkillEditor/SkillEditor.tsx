@@ -12,6 +12,7 @@ import type { Skill, SkillType } from "@devdigest/shared";
 import { useUpdateSkill } from "@/lib/hooks/skills";
 import { useToast } from "@/lib/toast";
 import { isUntrusted } from "../SkillsView/helpers";
+import { SkillContextSection } from "./_components/SkillContextSection";
 import { SKILL_TYPES } from "./constants";
 import { s } from "./styles";
 
@@ -38,6 +39,7 @@ export function SkillEditor({ skill, tab, onTab }: { skill: Skill; tab: string; 
   const untrusted = isUntrusted(skill.source);
   const tabs = [
     { key: "config", label: t("editor.tabs.config"), icon: "Settings" as const },
+    { key: "context", label: t("editor.tabs.context"), icon: "FileText" as const },
     { key: "preview", label: t("editor.tabs.preview"), icon: "Eye" as const },
   ];
   const typeOptions = SKILL_TYPES.map((v) => ({ value: v, label: t(`listItem.type.${v}`) }));
@@ -73,6 +75,10 @@ export function SkillEditor({ skill, tab, onTab }: { skill: Skill; tab: string; 
               <p style={s.savedNote}>{t("editor.previewEmpty")}</p>
             )}
           </>
+        ) : tab === "context" ? (
+          <div style={s.form}>
+            <SkillContextSection skillId={skill.id} />
+          </div>
         ) : (
           <div style={s.form}>
             {untrusted && (

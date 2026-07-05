@@ -1,7 +1,7 @@
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import * as t from '../../db/schema.js';
-import type { SkillType, SkillSource } from '@devdigest/shared';
+import type { ContextAttachment, SkillType, SkillSource } from '@devdigest/shared';
 import { DEFAULT_SKILL_DESCRIPTION, INITIAL_SKILL_VERSION } from './constants.js';
 
 /**
@@ -117,5 +117,27 @@ export class SkillsRepository {
       .insert(t.skillVersions)
       .values({ skillId: row.id, version, body: row.body })
       .onConflictDoNothing();
+  }
+
+  // ---- skill_context_docs (Project Context Folder — SPEC-01) ---------------
+
+  /** Documents attached to this skill, in `order` ascending; inherited by any
+   *  enabled-linked agent (paths only — text is never stored, AC-10). */
+  async contextDocs(skillId: string): Promise<ContextAttachment[]> {
+    const rows = await this.db
+      .select({ path: t.skillContextDocs.path, order: t.skillContextDocs.order })
+      .from(t.skillContextDocs)
+      .where(eq(t.skillContextDocs.skillId, skillId))
+      .orderBy(asc(t.skillContextDocs.order));
+    return rows;
+  }
+
+  /** Replace the full attached-document set for a skill, order = index. */
+  async setContextDocs(skillId: string, paths: string[]): Promise<void> {
+    await this.db.delete(t.skillContextDocs).where(eq(t.skillContextDocs.skillId, skillId));
+    if (paths.length === 0) return;
+    await this.db
+      .insert(t.skillContextDocs)
+      .values(paths.map((path, i) => ({ skillId, path, order: i })));
   }
 }

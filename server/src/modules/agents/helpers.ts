@@ -1,4 +1,11 @@
-import type { Agent, AgentVersion, CiFailOn, Provider, ReviewStrategy } from '@devdigest/shared';
+import type {
+  Agent,
+  AgentVersion,
+  CiFailOn,
+  ContextAttachment,
+  Provider,
+  ReviewStrategy,
+} from '@devdigest/shared';
 import { AgentVersionConfig } from '@devdigest/shared';
 import type { AgentRow, AgentVersionRow } from './repository.js';
 
@@ -8,8 +15,14 @@ import type { AgentRow, AgentVersionRow } from './repository.js';
  * implementations.
  */
 
-/** Map a persisted agent row to the public `Agent` DTO. */
-export function toAgentDto(row: AgentRow): Agent {
+/**
+ * Map a persisted agent row to the public `Agent` DTO. `contextDocs` (the
+ * agent's own Project-Context attachments — SPEC-01) is fetched separately by
+ * the caller (a join-table read, not a column on `agents`) and passed in here
+ * so this mapper stays pure/I/O-free; defaults to `[]` for callers that don't
+ * need it (e.g. a partial DTO before the attachment read completes).
+ */
+export function toAgentDto(row: AgentRow, contextDocs: ContextAttachment[] = []): Agent {
   return {
     id: row.id,
     name: row.name,
@@ -23,6 +36,7 @@ export function toAgentDto(row: AgentRow): Agent {
     strategy: row.strategy as ReviewStrategy,
     ci_fail_on: row.ciFailOn as CiFailOn,
     repo_intel: row.repoIntel,
+    context_docs: contextDocs,
   };
 }
 

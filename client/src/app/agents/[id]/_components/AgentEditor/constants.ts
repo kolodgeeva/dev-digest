@@ -7,8 +7,10 @@ export interface EditorTab {
   icon: IconName;
 }
 
-/** Editor tabs. Config + Skills (reusable review skills attached to this agent). */
+/** Editor tabs. Config + Skills (reusable review skills attached to this agent)
+    + Context (project-context documents attached to this agent). */
 export const TABS: readonly EditorTab[] = [
   { key: "config", labelKey: "editor.tabs.config", icon: "Settings" },
   { key: "skills", labelKey: "editor.tabs.skills", icon: "Sparkles" },
+  { key: "context", labelKey: "editor.tabs.context", icon: "FileText" },
 ];

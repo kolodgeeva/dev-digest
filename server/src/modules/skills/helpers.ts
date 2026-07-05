@@ -1,4 +1,4 @@
-import type { Skill, SkillSource, SkillType } from '@devdigest/shared';
+import type { ContextAttachment, Skill, SkillSource, SkillType } from '@devdigest/shared';
 import { wrapUntrusted } from '@devdigest/reviewer-core';
 import type { SkillRow } from '../../db/rows.js';
 
@@ -22,8 +22,13 @@ export function skillPromptBlock(skill: Pick<Skill, 'name' | 'body' | 'source'>)
     : skill.body;
 }
 
-/** Map a persisted skill row to the public `Skill` DTO. */
-export function toSkillDto(row: SkillRow): Skill {
+/**
+ * Map a persisted skill row to the public `Skill` DTO. `contextDocs` (this
+ * skill's Project-Context attachments — SPEC-01) lives in a join table, so the
+ * caller fetches it separately and passes it in here, keeping this mapper
+ * pure/I/O-free; defaults to `[]`.
+ */
+export function toSkillDto(row: SkillRow, contextDocs: ContextAttachment[] = []): Skill {
   return {
     id: row.id,
     name: row.name,
@@ -34,6 +39,7 @@ export function toSkillDto(row: SkillRow): Skill {
     enabled: row.enabled,
     version: row.version,
     evidence_files: row.evidenceFiles ?? null,
+    context_docs: contextDocs,
   };
 }
 

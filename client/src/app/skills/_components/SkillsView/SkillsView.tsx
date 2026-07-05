@@ -20,7 +20,7 @@ import { AddSkillDrawer } from "../AddSkillDrawer";
 import { filterSkills } from "./helpers";
 import { s } from "./styles";
 
-const VALID_TABS = ["config", "preview"];
+const VALID_TABS = ["config", "context", "preview"];
 
 export function SkillsView({ selectedId }: { selectedId?: string }) {
   const t = useTranslations("skills");

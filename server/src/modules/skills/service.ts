@@ -1,5 +1,5 @@
 import type { Container } from '../../platform/container.js';
-import type { CommunitySkill, Skill, SkillType } from '@devdigest/shared';
+import type { CommunitySkill, ContextAttachment, Skill, SkillType } from '@devdigest/shared';
 import { SkillsRepository } from './repository.js';
 import { toSkillDto, deriveSkillName } from './helpers.js';
 import { COMMUNITY_CATALOG } from './constants.js';
@@ -37,12 +37,13 @@ export class SkillsService {
 
   async list(workspaceId: string): Promise<Skill[]> {
     const rows = await this.repo.list(workspaceId);
-    return rows.map(toSkillDto);
+    return Promise.all(rows.map(async (row) => toSkillDto(row, await this.repo.contextDocs(row.id))));
   }
 
   async get(workspaceId: string, id: string): Promise<Skill | undefined> {
     const row = await this.repo.getById(workspaceId, id);
-    return row ? toSkillDto(row) : undefined;
+    if (!row) return undefined;
+    return toSkillDto(row, await this.repo.contextDocs(row.id));
   }
 
   async delete(workspaceId: string, id: string): Promise<boolean> {
@@ -75,7 +76,29 @@ export class SkillsService {
       ...(patch.body !== undefined ? { body: patch.body } : {}),
       ...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
     });
-    return row ? toSkillDto(row) : undefined;
+    if (!row) return undefined;
+    return toSkillDto(row, await this.repo.contextDocs(row.id));
+  }
+
+  // ---- Project-context attachments (inherited by any enabled-linked agent — SPEC-01) ----
+
+  /** Documents attached to this skill, in significant order. */
+  async contextDocs(workspaceId: string, skillId: string): Promise<ContextAttachment[] | undefined> {
+    const skill = await this.repo.getById(workspaceId, skillId);
+    if (!skill) return undefined;
+    return this.repo.contextDocs(skillId);
+  }
+
+  /** Replace the skill's attached-document set (paths + order, never text). */
+  async setContextDocs(
+    workspaceId: string,
+    skillId: string,
+    paths: string[],
+  ): Promise<ContextAttachment[] | undefined> {
+    const skill = await this.repo.getById(workspaceId, skillId);
+    if (!skill) return undefined;
+    await this.repo.setContextDocs(skillId, paths);
+    return this.repo.contextDocs(skillId);
   }
 
   // ---- Import ---------------------------------------------------------------

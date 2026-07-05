@@ -73,6 +73,26 @@ export const MOCK_STRUCTURED_FIXTURES: Record<string, unknown> = {
     in_scope: ['Rate limiting middleware', 'Public API routes', 'Configuration for limits'],
     out_of_scope: ['Authentication changes', 'Database schema changes', 'Frontend updates'],
   },
+  /** brief/constants.ts → BRIEF_SCHEMA */
+  RiskBrief: {
+    what: 'Adds rate limiting middleware to public API endpoints to prevent abuse.',
+    why: 'Protects the service from denial-of-service and brute-force attacks.',
+    risk_level: 'comment',
+    risks: [
+      {
+        title: 'Rate limit bypass via header spoofing',
+        explanation: 'IP-based rate limiting can be bypassed if the client controls X-Forwarded-For.',
+        severity: 'medium',
+        ref: { file: 'src/config.ts', line: 10, endpoint: null },
+      },
+    ],
+    review_focus: [
+      {
+        ref: { file: 'src/config.ts', line: 10, endpoint: null },
+        why: 'Core configuration for rate limit thresholds — review for correctness.',
+      },
+    ],
+  },
 };
 
 // ---------- Mock LLM ----------

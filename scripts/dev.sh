@@ -93,6 +93,16 @@ if [ "$DB_ONLY" -eq 1 ]; then
   exit 0
 fi
 
+# --- free the API port --------------------------------------------------------
+# A previous run can leave an orphaned backend on :3001 (tsx watch child that
+# survived its pnpm wrapper, or a manually started `pnpm dev`) — Fastify then
+# dies at boot with EADDRINUSE. Kill whatever still LISTENs there.
+stale="$(lsof -ti tcp:3001 -sTCP:LISTEN || true)"
+if [ -n "$stale" ]; then
+  warn "killing stale backend on :3001 (PID: $(echo $stale | tr '\n' ' '))"
+  kill -9 $stale 2>/dev/null || true
+fi
+
 # --- dev servers -------------------------------------------------------------
 SERVER_PID=""
 cleanup() {

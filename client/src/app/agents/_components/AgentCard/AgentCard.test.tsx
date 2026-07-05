@@ -21,6 +21,7 @@ const AGENT: Agent = {
   repo_intel: true,
   enabled: true,
   version: 1,
+  context_docs: [],
 };
 
 function renderWithIntl(ui: React.ReactElement) {

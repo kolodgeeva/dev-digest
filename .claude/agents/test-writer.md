@@ -68,7 +68,10 @@ Everything else is **hermetic** (no Docker, no real network).
 | Unit (hermetic) | `pnpm exec vitest run --exclude '**/*.it.test.ts'` | default; adapters, routes, services, components |
 | Integration (DB) | `pnpm exec vitest run .it.test` | only when the repository/DB path is the thing under test |
 
-**Default to unit.** Reach for integration (`.it.test.ts`) only when the
+**Honor the assigned lane first.** When a spec or plan drives the work, each acceptance
+criterion `AC-N` already declares its `verify:` lane (`unit` / `it` / `e2e`) and each plan
+`[TEST-UNIT]`/`[TEST-IT]` task names the lane — use it, don't re-decide. Absent that
+guidance, **default to unit**: reach for integration (`.it.test.ts`) only when the
 behaviour being tested lives in SQL, migrations, or repository wiring that cannot
 be meaningfully stubbed. Integration tests must call `dockerAvailable()` and skip
 cleanly when Docker is not reachable:
