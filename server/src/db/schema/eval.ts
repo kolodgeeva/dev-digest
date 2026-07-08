@@ -1,6 +1,7 @@
-import { pgTable, uuid, text, integer, boolean, jsonb, timestamp, doublePrecision } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, text, integer, boolean, jsonb, timestamp, doublePrecision, index } from 'drizzle-orm/pg-core';
 import { workspaces } from './core';
 import { pullRequests } from './pulls';
+import { agents } from './agents';
 
 // ============================================================ Eval / Conformance / Compose
 
@@ -19,20 +20,64 @@ export const evalCases = pgTable('eval_cases', {
   notes: text('notes'),
 });
 
-export const evalRuns = pgTable('eval_runs', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  caseId: uuid('case_id')
-    .notNull()
-    .references(() => evalCases.id, { onDelete: 'cascade' }),
-  ranAt: timestamp('ran_at', { withTimezone: true }).defaultNow().notNull(),
-  actualOutput: jsonb('actual_output'),
-  pass: boolean('pass'),
-  recall: doublePrecision('recall'),
-  precision: doublePrecision('precision'),
-  citationAccuracy: doublePrecision('citation_accuracy'),
-  durationMs: integer('duration_ms'),
-  costUsd: doublePrecision('cost_usd'),
-});
+/**
+ * One "Run" click over an agent's whole eval set (SPEC-03 / L06). Parent of the
+ * per-case `eval_runs` rows below (`batch_id`). `agentVersion` is a plain
+ * INTEGER snapshot of `agents.version` at run time — NOT a FK into
+ * `agent_versions` (that table has a composite PK `(agent_id, version)` and no
+ * uuid `id` column to FK a uuid to; see the implementation plan's Decision log).
+ * A run is labelled/compared by `agent_id` + `agent_version` together.
+ */
+export const evalRunBatches = pgTable(
+  'eval_run_batches',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    agentId: uuid('agent_id')
+      .notNull()
+      .references(() => agents.id, { onDelete: 'cascade' }),
+    agentVersion: integer('agent_version').notNull(),
+    ranAt: timestamp('ran_at', { withTimezone: true }).defaultNow().notNull(),
+    recall: doublePrecision('recall').notNull(),
+    precision: doublePrecision('precision').notNull(),
+    citationAccuracy: doublePrecision('citation_accuracy').notNull(),
+    tracesPassed: integer('traces_passed').notNull(),
+    tracesTotal: integer('traces_total').notNull(),
+    tracesErrored: integer('traces_errored').notNull().default(0),
+    // Summed ReviewOutcome.costUsd across cases; null when unpriced (never 0 —
+    // EC-12), NOT recomputed (root INSIGHTS: persist reviewer-core's own cost).
+    costUsd: doublePrecision('cost_usd'),
+  },
+  (t) => ({ agentIdx: index('eval_run_batches_agent_idx').on(t.agentId) }),
+);
+
+export const evalRuns = pgTable(
+  'eval_runs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    caseId: uuid('case_id')
+      .notNull()
+      .references(() => evalCases.id, { onDelete: 'cascade' }),
+    // The whole-set "Run" this per-case row belongs to (AC-17). Nullable only
+    // for schema-evolution safety on pre-existing rows; every new run always sets it.
+    batchId: uuid('batch_id').references(() => evalRunBatches.id, { onDelete: 'cascade' }),
+    ranAt: timestamp('ran_at', { withTimezone: true }).defaultNow().notNull(),
+    actualOutput: jsonb('actual_output'),
+    pass: boolean('pass'),
+    // pass|fail|errored (AC-17a) — a case whose frozen diff fails to parse or
+    // whose agent LLM call errors is 'errored', excluded from the batch's
+    // recall/precision/citation_accuracy denominators.
+    status: text('status', { enum: ['pass', 'fail', 'errored'] }),
+    recall: doublePrecision('recall'),
+    precision: doublePrecision('precision'),
+    citationAccuracy: doublePrecision('citation_accuracy'),
+    durationMs: integer('duration_ms'),
+    costUsd: doublePrecision('cost_usd'),
+  },
+  (t) => ({
+    caseIdx: index('eval_runs_case_idx').on(t.caseId),
+    batchIdx: index('eval_runs_batch_idx').on(t.batchId),
+  }),
+);
 
 export const conformanceChecks = pgTable('conformance_checks', {
   id: uuid('id').primaryKey().defaultRandom(),

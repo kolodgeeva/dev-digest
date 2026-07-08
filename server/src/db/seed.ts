@@ -1,13 +1,19 @@
 import 'dotenv/config';
 import { createDb, type Db } from './client.js';
 import * as t from './schema.js';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, inArray, sql } from 'drizzle-orm';
 import {
   GENERAL_REVIEWER_PROMPT,
   SECURITY_REVIEWER_PROMPT,
   PERFORMANCE_REVIEWER_PROMPT,
 } from './seed-prompts.js';
 import { SEED_SKILLS } from './seed-skills.js';
+// SPEC-03 (Eval Pipeline) — reused so a seeded eval case's frozen `input_diff`
+// is byte-identical in shape to what the real "→ eval case" action freezes
+// (these are pure functions; importing them here is not a module-layering
+// violation — db/seed.ts sits outside `src/modules/**`, which is what
+// `.dependency-cruiser.cjs`'s rules match on).
+import { buildInputDiff, deriveExpectation } from '../modules/eval/helpers.js';
 
 /** Default provider/model for the built-in reviewer agents. */
 const DEFAULT_PROVIDER = 'openrouter' as const;
@@ -118,12 +124,65 @@ export async function seed(db: Db): Promise<{ workspaceId: string; userId: strin
       })
       .returning();
 
-    // pr_files (subset)
+    // pr_files (subset). `patch` bodies are hand-crafted hunks whose new-side
+    // line numbers line up with the findings below (SPEC-03 eval seeding
+    // needs a patch that actually PARSES + covers the finding's file:line, so
+    // the promoted eval cases' frozen diff is runnable, not empty).
     await db.insert(t.prFiles).values([
-      { prId: pr!.id, path: 'src/middleware/ratelimit.ts', additions: 84, deletions: 0 },
-      { prId: pr!.id, path: 'src/api/public/webhooks.ts', additions: 31, deletions: 6 },
-      { prId: pr!.id, path: 'src/config.ts', additions: 4, deletions: 0 },
-      { prId: pr!.id, path: 'src/api/users.ts', additions: 7, deletions: 2 },
+      {
+        prId: pr!.id,
+        path: 'src/middleware/ratelimit.ts',
+        additions: 84,
+        deletions: 0,
+        patch:
+          '@@ -0,0 +40,5 @@\n' +
+          '+const buckets = new Map();\n' +
+          '+function getBucket(key) {\n' +
+          "+  if (!buckets.has(key)) buckets.set(key, { tokens: 10 });\n" +
+          '+  return buckets.get(key);\n' +
+          '+}',
+      },
+      {
+        prId: pr!.id,
+        path: 'src/api/public/webhooks.ts',
+        additions: 31,
+        deletions: 6,
+        patch:
+          '@@ -0,0 +14,5 @@\n' +
+          "+app.post('/webhooks/stripe', (req, res) => {\n" +
+          '+  const event = req.body;\n' +
+          '+  // TODO: verify event signature\n' +
+          '+  handleEvent(event);\n' +
+          '+});',
+      },
+      {
+        prId: pr!.id,
+        path: 'src/config.ts',
+        additions: 4,
+        deletions: 0,
+        patch:
+          '@@ -0,0 +9,4 @@\n' +
+          '+export const config = {\n' +
+          "+  host: 'localhost',\n" +
+          '+  port: 3000,\n' +
+          "+  apiKey: 'sk_live_51H8xJ2eZvKYlo2CTiJ9xYz1',",
+      },
+      {
+        prId: pr!.id,
+        path: 'src/api/users.ts',
+        additions: 7,
+        deletions: 2,
+        patch:
+          '@@ -0,0 +45,8 @@\n' +
+          '+export async function listUsers(req, res) {\n' +
+          '+  const ids = await getUserIds();\n' +
+          '+  const users = [];\n' +
+          '+  for (const id of ids) {\n' +
+          "+    const u = await db.query('SELECT * FROM users WHERE id = ?', [id]);\n" +
+          '+    users.push(u);\n' +
+          '+  }\n' +
+          '+  res.json(users);',
+      },
     ]);
 
     // pr_commits
@@ -149,6 +208,10 @@ export async function seed(db: Db): Promise<{ workspaceId: string; userId: strin
       })
       .returning();
 
+    // Five findings, each already decided (accepted/dismissed) — SPEC-03's
+    // eval seed promotes these into ≥5 demo `eval_cases` for the General
+    // Reviewer agent below, reusing real seeded decisions rather than
+    // hand-written eval fixtures (spec Dependencies "seed source").
     await db.insert(t.findings).values([
       {
         reviewId: review!.id,
@@ -161,6 +224,7 @@ export async function seed(db: Db): Promise<{ workspaceId: string; userId: strin
         rationale: 'Line 12 contains a literal `sk_live_` Stripe secret key.',
         suggestion: 'Move to env var and rotate the key immediately.',
         confidence: 0.98,
+        acceptedAt: new Date(), // must_find
       },
       {
         reviewId: review!.id,
@@ -173,6 +237,46 @@ export async function seed(db: Db): Promise<{ workspaceId: string; userId: strin
         rationale: 'Loop issues one query per user → N+1.',
         suggestion: 'Use a single IN query and group in memory.',
         confidence: 0.86,
+        dismissedAt: new Date(), // must_not_flag
+      },
+      {
+        reviewId: review!.id,
+        file: 'src/api/public/webhooks.ts',
+        startLine: 14,
+        endLine: 18,
+        severity: 'CRITICAL',
+        category: 'security',
+        title: 'Stripe webhook handler does not verify the event signature',
+        rationale: 'The handler trusts `req.body` without checking the Stripe-Signature header.',
+        suggestion: 'Verify the signature with the webhook secret before processing the event.',
+        confidence: 0.93,
+        acceptedAt: new Date(), // must_find
+      },
+      {
+        reviewId: review!.id,
+        file: 'src/middleware/ratelimit.ts',
+        startLine: 40,
+        endLine: 44,
+        severity: 'SUGGESTION',
+        category: 'bug',
+        title: 'In-memory rate-limit buckets reset on process restart',
+        rationale: 'Acceptable for a single-instance deploy; flagged only as a future-scaling note.',
+        suggestion: 'Move buckets to Redis if the API ever runs with >1 instance.',
+        confidence: 0.55,
+        dismissedAt: new Date(), // must_not_flag — noise for this deploy
+      },
+      {
+        reviewId: review!.id,
+        file: 'src/config.ts',
+        startLine: 10,
+        endLine: 10,
+        severity: 'SUGGESTION',
+        category: 'style',
+        title: 'Hardcoded port number',
+        rationale: '`port: 3000` is a literal; low-risk style nit.',
+        suggestion: 'Read from `process.env.PORT` with a default.',
+        confidence: 0.4,
+        dismissedAt: new Date(), // must_not_flag — not worth flagging
       },
     ]);
   }
@@ -220,6 +324,51 @@ export async function seed(db: Db): Promise<{ workspaceId: string; userId: strin
       .from(t.agents)
       .where(and(eq(t.agents.workspaceId, workspaceId), eq(t.agents.name, a.name)));
     if (!existing) await db.insert(t.agents).values(a);
+  }
+
+  // ---- eval cases (SPEC-03 — promote ≥5 decided demo findings) ----
+  // Idempotent: only promotes findings that don't already have a case (dedupe
+  // via `input_meta.finding_id`, mirroring the real "→ eval case" action's
+  // AC-4a guard), so re-running the seed never creates duplicates.
+  {
+    const [generalReviewer] = await db
+      .select({ id: t.agents.id })
+      .from(t.agents)
+      .where(and(eq(t.agents.workspaceId, workspaceId), eq(t.agents.name, 'General Reviewer')));
+    const [demoPr] = await db
+      .select()
+      .from(t.pullRequests)
+      .where(and(eq(t.pullRequests.repoId, repoId), eq(t.pullRequests.number, 482)));
+
+    if (generalReviewer && demoPr) {
+      const demoReviews = await db.select().from(t.reviews).where(eq(t.reviews.prId, demoPr.id));
+      const demoReviewIds = demoReviews.map((r) => r.id);
+      const demoFindings = demoReviewIds.length
+        ? await db.select().from(t.findings).where(inArray(t.findings.reviewId, demoReviewIds))
+        : [];
+      const decidedFindings = demoFindings.filter((f) => f.acceptedAt || f.dismissedAt);
+      const demoPrFiles = await db.select().from(t.prFiles).where(eq(t.prFiles.prId, demoPr.id));
+
+      for (const finding of decidedFindings) {
+        const [existingCase] = await db
+          .select({ id: t.evalCases.id })
+          .from(t.evalCases)
+          .where(sql`${t.evalCases.inputMeta} ->> 'finding_id' = ${finding.id}`);
+        if (existingCase) continue;
+
+        const file = demoPrFiles.find((f) => f.path === finding.file);
+        const inputDiff = (file && buildInputDiff(file)) ?? '';
+        await db.insert(t.evalCases).values({
+          workspaceId,
+          ownerKind: 'agent',
+          ownerId: generalReviewer.id,
+          name: `${finding.title} (${finding.file}:${finding.startLine})`,
+          inputDiff,
+          inputMeta: { finding_id: finding.id },
+          expectedOutput: deriveExpectation(finding),
+        });
+      }
+    }
   }
 
   // ---- demo skills + agent links (lesson A1) ----

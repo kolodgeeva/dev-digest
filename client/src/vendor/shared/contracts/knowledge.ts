@@ -65,8 +65,39 @@ export const EvalRun = z.object({
   duration_ms: z.number().int(),
   cost_usd: z.number().nullable(),
   per_trace: z.array(EvalPerTrace),
+  // Cases whose frozen diff failed to parse or whose agent LLM call errored
+  // during this run (SPEC-03 AC-17a) — excluded from traces_passed/
+  // traces_total and from the recall/precision/citation_accuracy denominators.
+  // `.nullish()` (NOT `.nullable()`) so existing fixtures that omit this new
+  // field keep parsing (server/INSIGHTS.md gotcha: `.nullable()` makes the key
+  // required).
+  traces_errored: z.number().int().nullish(),
+  // The agent config version (`agents.version`, an integer) that produced this
+  // run, rendered as text for compare-view display/labelling (AC-20, EC-11).
+  agent_version_id: z.string().nullish(),
 });
 export type EvalRun = z.infer<typeof EvalRun>;
+
+/**
+ * The expectation an eval case is held to, derived from the origin finding's
+ * accept/dismiss decision (SPEC-03 Contracts §1): accepted → `must_find`,
+ * dismissed → `must_not_flag`. Stored at `eval_cases.expected_output` (jsonb).
+ */
+export const EvalExpectation = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('must_find'),
+    file: z.string(),
+    start_line: z.number().int(),
+    end_line: z.number().int(),
+  }),
+  z.object({
+    type: z.literal('must_not_flag'),
+    file: z.string(),
+    start_line: z.number().int(),
+    end_line: z.number().int(),
+  }),
+]);
+export type EvalExpectation = z.infer<typeof EvalExpectation>;
 
 export const EvalOwnerKind = z.enum(['skill', 'agent']);
 export type EvalOwnerKind = z.infer<typeof EvalOwnerKind>;

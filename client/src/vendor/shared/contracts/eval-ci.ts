@@ -29,14 +29,35 @@ export const EvalCaseInput = z.object({
 });
 export type EvalCaseInput = z.infer<typeof EvalCaseInput>;
 
-/** A persisted eval run row (one execution of a case), returned by the API. */
+/**
+ * Create-a-case-from-a-finding request (SPEC-03 Contracts §2) —
+ * `POST /agents/:id/eval-cases`. The owning agent is the `:id` PATH param, not
+ * derived from the finding's review (which can have a null `agent_id`, e.g.
+ * the seed's sample review) — the finding only supplies file:line + the
+ * frozen diff fragment + the accept/dismiss-derived expectation.
+ */
+export const EvalCaseFromFindingInput = z.object({
+  finding_id: z.string(),
+});
+export type EvalCaseFromFindingInput = z.infer<typeof EvalCaseFromFindingInput>;
+
+/**
+ * A persisted eval run row (one case's result within a batch), returned by the
+ * API. `status` (SPEC-03 AC-17a) replaces a plain `pass` boolean so an errored
+ * case (parse/LLM failure) is distinguishable from a genuine fail.
+ */
 export const EvalRunRecord = z.object({
   id: z.string(),
   case_id: z.string(),
   case_name: z.string().nullish(),
+  // The whole-set "Run" (eval_run_batches row) this per-case row belongs to —
+  // lets the Evals tab group this flat, chronological list into distinct runs
+  // and pick two `batch_id`s to feed `GET .../eval-runs/compare?a=&b=` (AC-20).
+  // `.nullish()` (not `.nullable()`) — see server/INSIGHTS.md's nullable-field trap.
+  batch_id: z.string().nullish(),
   ran_at: z.string(),
   actual_output: z.unknown(),
-  pass: z.boolean().nullable(),
+  status: z.enum(['pass', 'fail', 'errored']).nullable(),
   recall: z.number().nullable(),
   precision: z.number().nullable(),
   citation_accuracy: z.number().nullable(),
@@ -44,6 +65,22 @@ export const EvalRunRecord = z.object({
   cost_usd: z.number().nullable(),
 });
 export type EvalRunRecord = z.infer<typeof EvalRunRecord>;
+
+/**
+ * Two-run side-by-side comparison (SPEC-03 Contracts §4, AC-20) —
+ * `GET /agents/:id/eval-runs/compare?a=&b=`. `a`/`b` are the two batch
+ * aggregates (labelled by `agent_version_id`); `delta` = b − a per metric.
+ */
+export const EvalRunCompare = z.object({
+  a: EvalRun,
+  b: EvalRun,
+  delta: z.object({
+    recall: z.number(),
+    precision: z.number(),
+    citation_accuracy: z.number(),
+  }),
+});
+export type EvalRunCompare = z.infer<typeof EvalRunCompare>;
 
 /** Result of running a single case: the metrics (EvalRun) + the persisted row id. */
 export const EvalRunResult = z.object({

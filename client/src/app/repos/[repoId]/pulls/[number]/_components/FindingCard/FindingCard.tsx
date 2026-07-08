@@ -32,6 +32,9 @@ export function FindingCard({
   pending,
   repoFullName,
   headSha,
+  onCreateEvalCase,
+  evalCasePending,
+  evalCaseDone,
 }: {
   f: FindingRecord;
   focused?: boolean;
@@ -42,6 +45,12 @@ export function FindingCard({
   pending?: boolean;
   repoFullName?: string | null;
   headSha?: string | null;
+  /** Promote this finding to an eval case (SPEC-03 AC-21). Omitted entirely
+   *  (not just disabled) when there's no owning agent to create the case
+   *  under — the parent only passes this once `agentId` is known. */
+  onCreateEvalCase?: () => void;
+  evalCasePending?: boolean;
+  evalCaseDone?: boolean;
 }) {
   const t = useTranslations("prReview");
   const [expanded, setExpanded] = React.useState(defaultExpanded ?? false);
@@ -118,6 +127,17 @@ export function FindingCard({
             >
               {t("finding.dismiss")}
             </Button>
+            {muted && onCreateEvalCase && (
+              <Button
+                kind="ghost"
+                size="sm"
+                icon={evalCaseDone ? "Check" : "FlaskConical"}
+                disabled={evalCasePending || evalCaseDone}
+                onClick={onCreateEvalCase}
+              >
+                {evalCaseDone ? t("finding.evalCaseAdded") : t("finding.addEvalCase")}
+              </Button>
+            )}
           </div>
         </div>
       )}
