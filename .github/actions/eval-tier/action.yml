@@ -1,0 +1,67 @@
+name: Run an eval tier through OpenRouter
+description: >
+  Installs evals/ deps, brings up the bundled LiteLLM proxy that lets the Claude Agent SDK
+  run on OpenRouter models, runs the given vitest target on the given model, then tears the
+  proxy down. See evals/README.md "The OpenRouter engine" for why the proxy exists.
+
+inputs:
+  vitest-args:
+    description: Path/pattern passed to `vitest run` from the evals/ dir (e.g. "skills/dependency-checker")
+    required: true
+  eval-model:
+    description: OpenRouter model slug used for both EVAL_MODEL and EVAL_JUDGE_MODEL
+    required: true
+  openrouter-api-key:
+    description: OpenRouter API key (repo Actions secret)
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v4
+      with:
+        version: 10
+
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: pnpm
+        cache-dependency-path: evals/pnpm-lock.yaml
+
+    - run: pnpm install --frozen-lockfile
+      shell: bash
+      working-directory: evals
+
+    - run: pnpm proxy:up
+      shell: bash
+      working-directory: evals
+      env:
+        OPENROUTER_API_KEY: ${{ inputs.openrouter-api-key }}
+
+    # VITEST_ARGS goes through env, not `${{ }}` inline in the script — inputs.vitest-args is
+    # built from matrix.slug, which traces back to a directory name a PR can introduce (e.g. a
+    # crafted .claude/skills/<name>/ + evals/skills/<name>/*.eval.ts). Interpolating it directly
+    # into `run:` would splice untrusted text into the shell script before bash ever parses it
+    # (GitHub Actions script-injection anti-pattern); the quoted env-var expansion below is inert.
+    - run: pnpm exec vitest run "$VITEST_ARGS"
+      shell: bash
+      working-directory: evals
+      env:
+        VITEST_ARGS: ${{ inputs.vitest-args }}
+        EVAL_BACKEND: openrouter
+        OPENROUTER_BASE_URL: http://localhost:4000
+        OPENROUTER_API_KEY: ${{ inputs.openrouter-api-key }}
+        EVAL_MODEL: ${{ inputs.eval-model }}
+        EVAL_JUDGE_MODEL: ${{ inputs.eval-model }}
+
+    - if: failure()
+      run: docker compose -f proxy/docker-compose.yml logs --tail 100
+      shell: bash
+      working-directory: evals
+
+    - if: always()
+      run: pnpm proxy:down
+      shell: bash
+      working-directory: evals
+      env:
+        OPENROUTER_API_KEY: ${{ inputs.openrouter-api-key }}

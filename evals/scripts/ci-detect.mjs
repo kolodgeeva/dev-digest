@@ -6,7 +6,12 @@
  *
  *   .claude/skills/<name>/**   OR  evals/skills/<name>/**   → run evals/skills/<name>  (content tier)
  *   .claude/agents/<name>.md   OR  evals/agents/<name>/**   → run evals/agents/<name>  (tool tier)
- *   CLAUDE.md / .claude/CLAUDE.md / any agent / engine change → run the workflow tier
+ *   AGENTS.md (root or per-package) / any agent / engine change → run the workflow tier
+ *
+ * NOTE: every `CLAUDE.md` in this repo (root and per-package) is a symlink to that package's
+ * `AGENTS.md` — `git diff --name-only` reports the change as `AGENTS.md`, never `CLAUDE.md`. A
+ * check keyed on the literal string "CLAUDE.md" would silently never fire; see root INSIGHTS.md
+ * (2026-07-11 correction) for how this was found.
  *
  * A changed artifact with NO written evals is NOT a failure: it is reported on the `skipped_*`
  * outputs so the job can print a visible "SKIP <name> (no evals)" line instead of going red.
@@ -58,12 +63,12 @@ const skippedSkills = skillNames.filter((n) => !hasEvals("skills", n));
 const agents = agentNames.filter((n) => hasEvals("agents", n));
 const skippedAgents = agentNames.filter((n) => !hasEvals("agents", n));
 
-// The workflow tier measures the LIVE harness, so anything that changes it re-triggers it:
-// the root or .claude CLAUDE.md, any agent definition, the workflow cases, or the engine itself.
+// The workflow tier measures the LIVE harness, so anything that changes it re-triggers it: the
+// root or a package's AGENTS.md (CLAUDE.md is only ever a symlink to it — see note above), any
+// agent definition, the workflow cases, or the engine itself.
 const runWorkflow = changed.some(
   (f) =>
-    f === "CLAUDE.md" ||
-    f === ".claude/CLAUDE.md" ||
+    /^([^/]+\/)?AGENTS\.md$/.test(f) ||
     /^\.claude\/agents\/.+\.md$/.test(f) ||
     /^evals\/workflow\//.test(f) ||
     /^evals\/src\//.test(f),
