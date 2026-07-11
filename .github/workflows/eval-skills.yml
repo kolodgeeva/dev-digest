@@ -1,0 +1,57 @@
+# Runs the skill-eval tier when a skill (or its eval suite) changes.
+#
+# `scope` diffs the PR against its base and hands the changed-file list to
+# evals/scripts/ci-detect.mjs, which resolves it to the skill slugs that both changed AND have
+# an evals/skills/<name> suite (a changed skill with no written evals is skipped, not failed).
+name: eval skills
+
+on:
+  pull_request:
+    paths:
+      - '.claude/skills/**'
+      - 'evals/skills/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eval-skills-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      skills: ${{ steps.detect.outputs.skills }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - id: detect
+        run: |
+          CHANGED_FILES="$(git diff --name-only "${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}")"
+          export CHANGED_FILES
+          node evals/scripts/ci-detect.mjs
+
+  skill-evals:
+    needs: scope
+    if: needs.scope.outputs.skills != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        slug: ${{ fromJson(needs.scope.outputs.skills) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/eval-tier
+        with:
+          # Trailing slash matters: vitest's path arg is a substring match, and without it
+          # "agents/architecture-reviewer" would also pick up "architecture-reviewer-lite/*".
+          vitest-args: skills/${{ matrix.slug }}/
+          eval-model: deepseek/deepseek-chat
+          openrouter-api-key: ${{ secrets.OPENROUTER_API_KEY }}

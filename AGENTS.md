@@ -28,6 +28,27 @@ detail stays in the README/docs linked under "Read when".
 Per-package (`server/`, `client/`): `pnpm dev` · `pnpm test` · `pnpm typecheck` · `pnpm build`
 server only: `pnpm db:migrate` · `pnpm db:seed` · `pnpm db:generate`
 
+## Harness evals (CI)
+`evals/` regression-tests the harness itself (skills, subagents, workflow) against real Claude
+sessions, routed through OpenRouter in CI — see `evals/README.md` for the engine. Three
+per-tier commands, each backing its own CI workflow:
+- `pnpm eval:skills` — content-only skill cases (`evals/skills/<name>/`)
+- `pnpm eval:agents` — subagent tool-tier cases (`evals/agents/<name>/`)
+- `pnpm eval:workflow` — live-harness cases: CLAUDE.md "Read when" routing, subagent dispatch,
+  and skill activation, run against the real repo (`evals/workflow/`)
+
+**Which change → which CI run:**
+
+| Changed | Workflow | Runs |
+|---|---|---|
+| `.claude/skills/<name>/**` | `.github/workflows/eval-skills.yml` | `pnpm eval:skills`, scoped to `<name>` if it has an eval suite |
+| `.claude/agents/<name>.md` | `.github/workflows/eval-agents.yml` | `pnpm eval:agents`, scoped to `<name>` if it has an eval suite |
+| `CLAUDE.md` / `AGENTS.md` (root or per-package) / anything else under `.claude/` | `.github/workflows/eval-workflow.yml` | `pnpm eval:workflow` (full tier) |
+
+A changed skill/agent with no written evals is skipped, not failed — see
+`evals/scripts/ci-detect.mjs`. Every `CLAUDE.md` in this repo is a symlink to that package's
+`AGENTS.md`; a real edit shows up in git as an `AGENTS.md` change, not `CLAUDE.md`.
+
 ## Where things live
 | Package | Path | What |
 |---------|------|------|
