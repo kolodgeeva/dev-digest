@@ -18,9 +18,11 @@ inputs:
 runs:
   using: composite
   steps:
+    # No `version:` input — root package.json pins packageManager: pnpm@9.12.3, and
+    # pnpm/action-setup@v4 now hard-errors (ERR_PNPM_BAD_PM_VERSION) if a hardcoded version
+    # input disagrees with it. Let it resolve from packageManager instead (see the same fix
+    # applied to client.yml / server-unit.yml / server-integration.yml / e2e-web.yml).
     - uses: pnpm/action-setup@v4
-      with:
-        version: 10
 
     - uses: actions/setup-node@v4
       with:
@@ -58,6 +60,8 @@ runs:
       run: docker compose -f proxy/docker-compose.yml logs --tail 100
       shell: bash
       working-directory: evals
+      env:
+        OPENROUTER_API_KEY: ${{ inputs.openrouter-api-key }}
 
     - if: always()
       run: pnpm proxy:down
