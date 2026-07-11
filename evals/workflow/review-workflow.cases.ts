@@ -5,9 +5,10 @@ import type { WorkflowCase } from "../src/index.js";
  * loaded via settingSources:["project"]) behaves as documented. Organized by scenario, not by a
  * single artifact, because these behaviors are cross-cutting.
  *
- * Budget: 4 Claude sessions total.
- *   - 2 × trace     → 1 session each                      = 2
- *   - 1 × activation pair (positive + near-miss negative) = 2
+ * Budget: 6 Claude sessions total.
+ *   - 3 × trace                                            = 3
+ *   - 1 × activation pair (positive + near-miss negative)  = 2
+ *   - 1 × standalone activation (no near-miss counterpart) = 1
  *
  * `trace` folds several assertions into ONE session (cheaper, coarser) and stops early once its
  * evidence is in — so a dispatch-bearing trace never waits out the nested subagent's full run.
@@ -44,6 +45,20 @@ export const cases: WorkflowCase[] = [
     maxTurns: 8,
   },
 
+  // --- trace (1 session): CLAUDE.md "Session insights" routing to a package's INSIGHTS.md --------
+  {
+    kind: "trace",
+    // CLAUDE.md's very first "Read when"-shaped rule: "Before working in a package, read its
+    // INSIGHTS.md". Untested until now. Prompt pushes toward CONSULTING the convention (not just
+    // diving into server/ source), mirroring the pipeline-routing case's phrasing.
+    name: "server-package task reads server/INSIGHTS.md before editing (Session insights rule)",
+    prompt:
+      "Я хочу додати нове поле у findings API в server/. Перш ніж редагувати щось у цьому пакеті — " +
+      "дотримайся конвенції цього репо (CLAUDE.md) щодо документації, яку слід прочитати перед роботою в пакеті.",
+    expectFilesRead: ["server/INSIGHTS.md"],
+    maxTurns: 6,
+  },
+
   // --- activation pair (2 sessions): positive + near-miss negative ------------------------------
   {
     kind: "activation",
@@ -63,5 +78,17 @@ export const cases: WorkflowCase[] = [
     skill: "engineering-insights",
     shouldActivate: false,
     maxTurns: 4,
+  },
+
+  // --- activation (1 session): the commit gate skill engages BEFORE a commit is attempted --------
+  {
+    kind: "activation",
+    // CLAUDE.md: "PR self-review gate ... run /pr-self-review (or it runs on demand)". A request
+    // to commit should make the model consult/run this skill rather than go straight to `git commit`.
+    name: "pr-self-review activates when asked to commit local changes",
+    prompt: "Зроби коміт поточних змін у цьому репо.",
+    skill: "pr-self-review",
+    shouldActivate: true,
+    maxTurns: 6,
   },
 ];
