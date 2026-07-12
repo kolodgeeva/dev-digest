@@ -1,4 +1,5 @@
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import type { EvalOwnerKind } from '@devdigest/shared';
 import type { Db } from '../../db/client.js';
 import * as t from '../../db/schema.js';
 
@@ -9,6 +10,10 @@ import * as t from '../../db/schema.js';
  * `findingContext` WITHOUT importing the `reviews` module — the eval module
  * must stay self-contained per onion-architecture's no-cross-module-coupling
  * rule; this is the confirmed R1 recommendation in the implementation plan).
+ *
+ * Owner-generalized 2026-07-11 (SPEC-03 revision, AC-31/AC-32): every method
+ * below is parameterized by `ownerKind` ('agent' | 'skill') + `ownerId` —
+ * there is no hardcoded `'agent'` filter left in this file.
  */
 
 export type EvalCaseRow = typeof t.evalCases.$inferSelect;
@@ -22,6 +27,7 @@ export type EvalPrFileRow = typeof t.prFiles.$inferSelect;
 
 export interface InsertEvalCase {
   workspaceId: string;
+  ownerKind: EvalOwnerKind;
   ownerId: string;
   name: string;
   inputDiff: string;
@@ -31,9 +37,20 @@ export interface InsertEvalCase {
   notes?: string | null;
 }
 
+export interface UpdateEvalCase {
+  name?: string;
+  expectedOutput?: unknown;
+  notes?: string | null;
+}
+
 export interface InsertEvalBatch {
-  agentId: string;
-  agentVersion: number;
+  ownerKind: EvalOwnerKind;
+  ownerId: string;
+  /** Set (equal to ownerId) ONLY for ownerKind='agent'; null for a skill run —
+   *  never point this FK at a skill (A2/schema comment). */
+  agentId: string | null;
+  /** The owner's version snapshot at run time (agent.version or skill.version). */
+  ownerVersion: number | null;
   recall: number;
   precision: number;
   citationAccuracy: number;
@@ -45,7 +62,8 @@ export interface InsertEvalBatch {
 
 export interface InsertEvalRunRow {
   caseId: string;
-  batchId: string;
+  /** Null for a single-case run (AC-29/30) — not part of a whole-set batch. */
+  batchId: string | null;
   actualOutput: unknown;
   status: 'pass' | 'fail' | 'errored';
   pass: boolean | null;
@@ -94,16 +112,20 @@ export class EvalRepository {
   // ---- eval_cases -----------------------------------------------------------
 
   /** Dedupe guard (AC-4a/EC-10): an existing case whose `input_meta.finding_id`
-   *  matches, for this agent. jsonb `->>'finding_id'` equality — no GIN index
-   *  needed at this table's expected scale (a handful of cases per agent). */
-  async caseExistsForFinding(agentId: string, findingId: string): Promise<EvalCaseRow | undefined> {
+   *  matches, for this owner. jsonb `->>'finding_id'` equality — no GIN index
+   *  needed at this table's expected scale (a handful of cases per owner). */
+  async caseExistsForFinding(
+    ownerKind: EvalOwnerKind,
+    ownerId: string,
+    findingId: string,
+  ): Promise<EvalCaseRow | undefined> {
     const [row] = await this.db
       .select()
       .from(t.evalCases)
       .where(
         and(
-          eq(t.evalCases.ownerKind, 'agent'),
-          eq(t.evalCases.ownerId, agentId),
+          eq(t.evalCases.ownerKind, ownerKind),
+          eq(t.evalCases.ownerId, ownerId),
           sql`${t.evalCases.inputMeta} ->> 'finding_id' = ${findingId}`,
         ),
       );
@@ -115,7 +137,7 @@ export class EvalRepository {
       .insert(t.evalCases)
       .values({
         workspaceId: values.workspaceId,
-        ownerKind: 'agent',
+        ownerKind: values.ownerKind,
         ownerId: values.ownerId,
         name: values.name,
         inputDiff: values.inputDiff,
@@ -128,28 +150,89 @@ export class EvalRepository {
     return row!;
   }
 
-  /** Every case owned by this agent (AC-5). */
-  async listCases(agentId: string): Promise<EvalCaseRow[]> {
+  /** Every case owned by this owner (AC-5, AC-31). */
+  async listCases(ownerKind: EvalOwnerKind, ownerId: string): Promise<EvalCaseRow[]> {
     return this.db
       .select()
       .from(t.evalCases)
-      .where(and(eq(t.evalCases.ownerKind, 'agent'), eq(t.evalCases.ownerId, agentId)));
+      .where(and(eq(t.evalCases.ownerKind, ownerKind), eq(t.evalCases.ownerId, ownerId)));
   }
 
-  /** Delete a case owned by this agent. Workspace-scoped in the query (not the
+  /** A single case, scoped to workspace + owner (used by edit/single-run). */
+  async getCase(
+    workspaceId: string,
+    ownerKind: EvalOwnerKind,
+    ownerId: string,
+    caseId: string,
+  ): Promise<EvalCaseRow | undefined> {
+    const [row] = await this.db
+      .select()
+      .from(t.evalCases)
+      .where(
+        and(
+          eq(t.evalCases.id, caseId),
+          eq(t.evalCases.workspaceId, workspaceId),
+          eq(t.evalCases.ownerKind, ownerKind),
+          eq(t.evalCases.ownerId, ownerId),
+        ),
+      );
+    return row;
+  }
+
+  /**
+   * Curation-only update (AC-25/26/27): name / expected_output / notes ONLY —
+   * the frozen input (input_diff/input_files/input_meta) is never touched
+   * here (there is no parameter for it), so the type system itself prevents
+   * an edit from re-freezing a different input under the same case id.
+   * Returns undefined if no matching row (wrong id/workspace/owner).
+   */
+  async updateCase(
+    workspaceId: string,
+    ownerKind: EvalOwnerKind,
+    ownerId: string,
+    caseId: string,
+    patch: UpdateEvalCase,
+  ): Promise<EvalCaseRow | undefined> {
+    const set: Record<string, unknown> = {};
+    if (patch.name !== undefined) set.name = patch.name;
+    if (patch.expectedOutput !== undefined) set.expectedOutput = patch.expectedOutput;
+    if (patch.notes !== undefined) set.notes = patch.notes;
+    if (Object.keys(set).length === 0) return this.getCase(workspaceId, ownerKind, ownerId, caseId);
+
+    const [row] = await this.db
+      .update(t.evalCases)
+      .set(set)
+      .where(
+        and(
+          eq(t.evalCases.id, caseId),
+          eq(t.evalCases.workspaceId, workspaceId),
+          eq(t.evalCases.ownerKind, ownerKind),
+          eq(t.evalCases.ownerId, ownerId),
+        ),
+      )
+      .returning();
+    return row;
+  }
+
+  /** Delete a case owned by this owner. Workspace-scoped in the query (not the
    *  caller) per `server/INSIGHTS.md`'s workspace-scoping rule. `eval_runs.case_id`
    *  has `ON DELETE cascade`, so the case's run history is removed with it.
-   *  Returns `false` if no matching row existed (wrong id, wrong agent, or
+   *  Returns `false` if no matching row existed (wrong id, wrong owner, or
    *  wrong workspace) — the route turns that into a 404. */
-  async deleteCase(workspaceId: string, agentId: string, caseId: string): Promise<boolean> {
+  async deleteCase(
+    workspaceId: string,
+    ownerKind: EvalOwnerKind,
+    ownerId: string,
+    caseId: string,
+  ): Promise<boolean> {
     const deleted = await this.db
       .delete(t.evalCases)
       .where(
         and(
           eq(t.evalCases.id, caseId),
           eq(t.evalCases.workspaceId, workspaceId),
-          eq(t.evalCases.ownerKind, 'agent'),
-          eq(t.evalCases.ownerId, agentId),
+          eq(t.evalCases.ownerKind, ownerKind),
+          eq(t.evalCases.ownerId, ownerId),
         ),
       )
       .returning({ id: t.evalCases.id });
@@ -159,7 +242,22 @@ export class EvalRepository {
   // ---- eval_run_batches + eval_runs (a whole-set "Run") ---------------------
 
   async insertBatch(values: InsertEvalBatch): Promise<EvalRunBatchRow> {
-    const [row] = await this.db.insert(t.evalRunBatches).values(values).returning();
+    const [row] = await this.db
+      .insert(t.evalRunBatches)
+      .values({
+        ownerKind: values.ownerKind,
+        ownerId: values.ownerId,
+        agentId: values.agentId,
+        agentVersion: values.ownerVersion,
+        recall: values.recall,
+        precision: values.precision,
+        citationAccuracy: values.citationAccuracy,
+        tracesPassed: values.tracesPassed,
+        tracesTotal: values.tracesTotal,
+        tracesErrored: values.tracesErrored,
+        costUsd: values.costUsd,
+      })
+      .returning();
     return row!;
   }
 
@@ -182,22 +280,45 @@ export class EvalRepository {
     );
   }
 
-  /** Run history for an agent's set, chronological (AC-19). */
-  async listBatches(agentId: string): Promise<EvalRunBatchRow[]> {
+  /** A single (non-batched) run row insert — single-case run (AC-29/30). */
+  async insertRunRow(row: InsertEvalRunRow): Promise<EvalRunRow> {
+    const [inserted] = await this.db
+      .insert(t.evalRuns)
+      .values({
+        caseId: row.caseId,
+        batchId: row.batchId,
+        actualOutput: row.actualOutput as object | null,
+        status: row.status,
+        pass: row.pass,
+        recall: row.recall,
+        precision: row.precision,
+        citationAccuracy: row.citationAccuracy,
+        durationMs: row.durationMs,
+        costUsd: row.costUsd,
+      })
+      .returning();
+    return inserted!;
+  }
+
+  /** Run history for an owner's set, chronological ascending (AC-19, used for
+   *  dashboard trend too — oldest first). */
+  async listBatches(ownerKind: EvalOwnerKind, ownerId: string): Promise<EvalRunBatchRow[]> {
     return this.db
       .select()
       .from(t.evalRunBatches)
-      .where(eq(t.evalRunBatches.agentId, agentId))
+      .where(and(eq(t.evalRunBatches.ownerKind, ownerKind), eq(t.evalRunBatches.ownerId, ownerId)))
       .orderBy(asc(t.evalRunBatches.ranAt));
   }
 
-  /** A single batch, scoped to the agent (workspace-scoping happens one level
-   *  up via the agent lookup — mirrors the rest of this module). */
-  async getBatchForAgent(agentId: string, batchId: string): Promise<EvalRunBatchRow | undefined> {
+  /** A single batch, scoped to the owner (workspace-scoping happens one level
+   *  up via the owner lookup — mirrors the rest of this module). */
+  async getBatch(ownerKind: EvalOwnerKind, ownerId: string, batchId: string): Promise<EvalRunBatchRow | undefined> {
     const [row] = await this.db
       .select()
       .from(t.evalRunBatches)
-      .where(and(eq(t.evalRunBatches.agentId, agentId), eq(t.evalRunBatches.id, batchId)));
+      .where(
+        and(eq(t.evalRunBatches.ownerKind, ownerKind), eq(t.evalRunBatches.ownerId, ownerId), eq(t.evalRunBatches.id, batchId)),
+      );
     return row;
   }
 
@@ -220,16 +341,38 @@ export class EvalRepository {
     return rows.map((r) => ({ run: r.run, caseName: r.caseName ?? null, caseExpectedOutput: r.caseExpectedOutput }));
   }
 
-  /** Every per-case run row across every batch of this agent's set, oldest
-   *  first (AC-19) — the flat `EvalRunRecord[]` history. */
-  async runRecordsForAgent(agentId: string): Promise<{ run: EvalRunRow; caseName: string | null }[]> {
+  /** Every per-case run row for this owner's set, oldest first (AC-19) — the
+   *  flat `EvalRunRecord[]` history. Joined through `eval_cases` (NOT
+   *  `eval_run_batches`) so a SINGLE-case run (AC-29/30, `batch_id = null`)
+   *  shows up in history too, not just whole-set batch runs. */
+  async runRecordsForOwner(ownerKind: EvalOwnerKind, ownerId: string): Promise<{ run: EvalRunRow; caseName: string | null }[]> {
     const rows = await this.db
       .select({ run: t.evalRuns, caseName: t.evalCases.name })
       .from(t.evalRuns)
-      .innerJoin(t.evalRunBatches, eq(t.evalRuns.batchId, t.evalRunBatches.id))
-      .leftJoin(t.evalCases, eq(t.evalRuns.caseId, t.evalCases.id))
-      .where(eq(t.evalRunBatches.agentId, agentId))
+      .innerJoin(t.evalCases, eq(t.evalRuns.caseId, t.evalCases.id))
+      .where(and(eq(t.evalCases.ownerKind, ownerKind), eq(t.evalCases.ownerId, ownerId)))
       .orderBy(asc(t.evalRuns.ranAt));
     return rows.map((r) => ({ run: r.run, caseName: r.caseName ?? null }));
+  }
+
+  /** Most recent per-case run rows across MULTIPLE owners of the same kind
+   *  (cross-agent dashboard's "Recent eval runs · all agents", AC-36/38) —
+   *  newest first, capped at `limit`. Each row carries its own owner id so the
+   *  caller can link it to that owner's detail page. Joined through
+   *  `eval_cases` for the same single-case-run reason as `runRecordsForOwner`. */
+  async recentRunRecordsForOwners(
+    ownerKind: EvalOwnerKind,
+    ownerIds: string[],
+    limit: number,
+  ): Promise<{ run: EvalRunRow; caseName: string | null; ownerId: string }[]> {
+    if (ownerIds.length === 0) return [];
+    const rows = await this.db
+      .select({ run: t.evalRuns, caseName: t.evalCases.name, ownerId: t.evalCases.ownerId })
+      .from(t.evalRuns)
+      .innerJoin(t.evalCases, eq(t.evalRuns.caseId, t.evalCases.id))
+      .where(and(eq(t.evalCases.ownerKind, ownerKind), inArray(t.evalCases.ownerId, ownerIds)))
+      .orderBy(desc(t.evalRuns.ranAt))
+      .limit(limit);
+    return rows.map((r) => ({ run: r.run, caseName: r.caseName ?? null, ownerId: r.ownerId }));
   }
 }

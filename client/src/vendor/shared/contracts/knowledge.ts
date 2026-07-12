@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ContextAttachment } from './context.js';
+import { Severity, FindingCategory } from './findings.js';
 
 /**
  * Conformance, Onboarding, Eval, Memory, Conventions, Skills,
@@ -98,6 +99,20 @@ export const EvalExpectation = z.discriminatedUnion('type', [
   }),
 ]);
 export type EvalExpectation = z.infer<typeof EvalExpectation>;
+
+// ExpectedFinding — the canonical expected_output entry (SPEC-03 Contracts §1, DECIDED 2026-07-11).
+// Only file + start_line are load-bearing for match() (AC-11); severity/category/title are
+// authoring/display only. expected_output is an ExpectedFinding[]: [] = "expect ZERO findings",
+// [e1,e2,…] = the case passes iff EVERY entry is matched by >=1 produced finding.
+export const ExpectedFinding = z.object({
+  file: z.string(),
+  start_line: z.number().int(),
+  end_line: z.number().int().nullish(), // defaults to start_line in match()
+  severity: Severity.nullish(),         // reuse the existing Severity enum
+  category: FindingCategory.nullish(),  // reuse the existing FindingCategory enum
+  title: z.string().nullish(),
+});
+export type ExpectedFinding = z.infer<typeof ExpectedFinding>;
 
 export const EvalOwnerKind = z.enum(['skill', 'agent']);
 export type EvalOwnerKind = z.infer<typeof EvalOwnerKind>;

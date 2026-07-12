@@ -1,4 +1,13 @@
-# Spec: Eval Pipeline  |  Spec ID: SPEC-03  |  Status: approved
+# Spec: Eval Pipeline  |  Spec ID: SPEC-03  |  Status: draft
+
+> **Reopened 2026-07-11 (changes requested).** This spec shipped once (approved
+> 2026-07-07, implemented) but a design review on 2026-07-09 found the delivered UI/API
+> drifted from the intended design (missing edit endpoint, missing `/eval` dashboard +
+> agent-detail pages, missing `EvalCaseModal`, per-case Run/Edit controls, and a
+> skill-owned Evals surface). Because this repo's lifecycle has no formal
+> `changes-requested` state, Status is set back to **`draft`** for the revision. See the
+> **Decisions log** (2026-07-11 entry) for exactly what changed vs. the original approved
+> version. Design targets live in `specs/design/eval-pipeline/` (indexed by its `README.md`).
 
 ## Problem & why
 
@@ -42,9 +51,9 @@ behavior that fills that gap.
 
 **Goals**
 - **One-click case creation** from a `FindingCard`: capture the finding's diff fragment + its
-  `file:line` + an **expectation type** derived from the user's decision (`accepted` →
-  `must_find`, `dismissed` → `must_not_flag`), persisted as an `eval_case` owned by the agent
-  whose review produced the finding.
+  `file:line` + an **`expected_output` array** derived from the user's decision (`accepted` → a
+  single-entry expected-findings array; `dismissed` → the empty array `[]`, expect zero),
+  persisted as an `eval_case` owned by the agent whose review produced the finding.
 - **Browse the eval set** for an agent (list of cases with their expectation type and origin).
 - **Run the agent against all cases** in its set via `POST /agents/:id/eval-runs`. The input
   fed to the agent is **frozen on the case** (the stored diff fragment), so runs of different
@@ -60,6 +69,39 @@ behavior that fills that gap.
 - **A seeded starter set** so the suite is usable on day one (≥5 demo cases), on top of which a
   user adds their own from real accept/dismiss decisions (≥3), reaching the ≥8-case target.
 
+**Goals added in the 2026-07-11 revision** (reconciling the design review — see Decisions log):
+- **Edit a case's editable fields** via `PUT /agents/:id/eval-cases/:caseId`: its **name**,
+  **`expected_output`**, and **notes** — the case's **frozen `input_diff` stays immutable**
+  (the prior "immutable snapshot" Non-goal is narrowed, not dropped: only the input is frozen,
+  metadata/expectation are curatable). Powers the **Edit** button (US-11).
+- **Manually author a new case** with **no origin finding** ("New eval case"): a hand-written
+  input (diff/files/PR-meta) + `expected_output`, owned by the agent, for scenarios not born
+  from an accept/dismiss decision (US-12).
+- **Run a single case** on demand (per-case **Run**, and the modal's **Run case** / **Run on
+  save**), separate from running the whole set (US-13).
+- **`EvalCaseModal`** — a create/edit modal, pre-filled from a finding (or from an existing
+  case), with an **Input** view (Diff / Files / PR meta tabs), an **Expected output** editor,
+  a last-run status line, a **Run on save** toggle, and **Cancel / Run case / Save** actions.
+  Replaces the current no-modal direct `onCreateEvalCase()` call on `FindingCard` (US-1, US-11,
+  US-12) — target `specs/design/eval-pipeline/09-target-evalcasemodal.png`.
+- **Rework the Agent Editor Evals tab**: **per-case Run / Edit / Delete** controls, a **"New
+  eval case"** header button, a pass/fail indicator and per-case last-run summary, plus the
+  existing metric tiles (US-13) — target `.../08-target-agenteditor-evalstab.png`.
+- **Skill-owned eval sets as a first-class surface** (this **reverses** the prior Non-goal). The
+  `SkillEditor` gains an **Evals** tab mirroring the Agent Editor's (list of the skill's cases,
+  per-case Run/Edit/Delete, metrics), backed by **skill-scoped** list/run/create/edit/delete
+  behavior in the eval module (the schema already carries `owner_kind='skill'`; the current
+  service/repository hardwire `'agent'`, so this needs real backend work, not just UI) (US-14).
+- **Dedicated Eval Dashboard route** `/eval` — a cross-agent overview: every reviewer agent
+  with its aggregated recall / precision / citation_accuracy + a per-agent trend sparkline, and
+  a **"Recent eval runs · all agents"** table linking to each run's agent detail (US-15) —
+  target `.../05-target-eval-dashboard.png`. This is a **new surface**, distinct from the
+  in-editor Evals tab (AC-22).
+- **Agent eval detail route** `/eval/[agentId]` — metric cards with deltas vs. the prior run, a
+  **metric-trend line chart** (recall/precision/citation over runs), and a **runs table with
+  row-select checkboxes** feeding a two-run **Compare runs** modal (US-16) — targets
+  `.../06-target-agent-eval-detail-page.png` and `.../07-target-compare-runs-modal.png`.
+
 **Non-goals**
 - **No LLM judge / no LLM in scoring.** All metrics are computed mechanically (Problem & why).
 - **Export the agent to the user's own repo / peer-test** — a *separate* course deliverable
@@ -70,15 +112,28 @@ behavior that fills that gap.
   this feature even though they share the contract file.
 - **Auto-running evals** on every prompt save or on a schedule — runs are **explicit**
   (a button), so LLM spend is user-initiated.
-- **Editing/curating a case's frozen diff** after creation, or **re-deriving** a case from a
-  changed PR — a case is an immutable snapshot once created (regenerate = create a new case).
-- **Skill-owned eval sets as a first-class UI.** The schema's `owner_kind` supports `'skill'`,
-  but this spec's UI + run endpoint are **agent-scoped** (`POST /agents/:id/eval-runs`) —
-  **confirmed deferred**: skill-owned cases remain a schema affordance, not a delivered surface
-  in this feature.
+- **Editing a case's frozen `input_diff`** after creation, or **re-deriving** a case from a
+  changed PR — the **input** of a case remains an immutable snapshot (regenerate the input =
+  create a new case). **Narrowed in the 2026-07-11 revision:** editing a case's **name /
+  `expected_output` / notes** is now IN scope (a Goal, AC-25); only the frozen diff/files/PR-meta
+  **input** stays immutable. A manually-authored case (US-12) sets its input **at creation**;
+  once saved, that input is likewise frozen.
+- ~~**Skill-owned eval sets as a first-class UI.**~~ **REVERSED in the 2026-07-11 revision** —
+  skill-owned eval sets are now a delivered surface (Goals above; US-14; AC-29..31, AC-35). The
+  `SkillEditor` gets an Evals tab and the eval module gains skill-scoped endpoints. Only
+  `owner_kind ∈ {'agent','skill'}` is in scope; the CI-agent manifest and the top-level `evals/`
+  harness remain out (below).
 - **Statistical tooling** (repeat/delta/benchmark stability analysis) from the `evals/`
   harness package — the product pipeline delivers per-run metrics + a two-run compare, not
   variance analysis.
+- **Version pinning / "Promote v7"** — the target Compare-runs modal
+  (`.../07-target-compare-runs-modal.png`) shows a **"Promote v7"** action that pins an agent
+  config version as the live one. This touches the `agents` version model, not the eval pipeline,
+  and is **deferred out of scope as a Non-goal** (DECIDED 2026-07-11 — firm, not tentative).
+  Rendering the **system-prompt diff** in the compare modal (old vs new prompt text) is likewise a
+  Non-goal, since it exists only to justify a promote decision. The Compare-runs modal in this
+  spec shows per-metric deltas + cost (AC-20/AC-37) and does **not** render a prompt diff or a
+  Promote action; both are candidates for a future spec.
 
 ## Dependencies & assumptions
 
@@ -119,10 +174,16 @@ behavior that fills that gap.
   shared `ReviewInput`-assembly helper needed by both is promoted to `_shared`/reviewer-core
   (an implementation-plan concern, flagged here as a seam).
 - **Decision (seed source):** the ≥5 demo cases are produced by a **seed script** (extends
-  `server/src/db/seed.ts`, which today seeds no eval rows) that **promotes 5 of the existing
-  seeded findings** (accepted/dismissed) for a demo agent into `eval_cases`, reusing real seeded
-  data rather than hand-written fixtures. If `seed.ts`'s demo agent has fewer than 5
-  accepted/dismissed findings, the seed script SHALL first seed enough findings to promote.
+  `server/src/db/seed.ts`) that **promotes 5 of the existing seeded findings** (accepted/dismissed)
+  for a demo agent into `eval_cases`, reusing real seeded data rather than hand-written fixtures.
+  If `seed.ts`'s demo agent has fewer than 5 accepted/dismissed findings, the seed script SHALL
+  first seed enough findings to promote. **Updated 2026-07-11:** the seed now writes
+  `expected_output` in the canonical **`ExpectedFinding[]`** shape (Contracts §1) — accepted →
+  single-entry array, dismissed → `[]` — so `db:seed` regenerates the demo set in the new form.
+  The prior seed wrote the old single-union `EvalExpectation`; because the seed is idempotent and
+  re-runnable, no data migration is needed for demo rows, and any already-persisted old-union rows
+  (seeded or user-promoted) are handled by the read-time normalize shim (Contracts §1), not a
+  destructive migration.
 - **Decision (run grouping):** a new **`eval_run_batches`** parent table is added
   (`id, agent_id, agent_version_id, ran_at, recall, precision, citation_accuracy,
   traces_passed, traces_total, traces_errored, cost_usd`), with `eval_runs.batch_id` FK. The
@@ -138,6 +199,22 @@ behavior that fills that gap.
   This spec **names** it as the acceptance gate; it does not design unrelated CI infra.
 - **Assumption (cost/token estimate):** token/cost readouts reuse the deterministic
   `ReviewOutcome.costUsd` already computed in reviewer-core; no extra model round-trip.
+- **Prerequisite for the 2026-07-11 revision (already scaffolded):** the dashboard contracts
+  **`EvalDashboard`** and **`EvalTrendPoint`** (`vendor/shared/contracts/eval-ci.ts`), the
+  generic **`EvalCaseInput`** (owner-parameterized create/update payload), and **`EvalRunResult`**
+  (single-case run result) already exist and are unconsumed — the new pages/endpoints wire them
+  up rather than adding contracts. **`EvalCaseEditInput`** (curation subset) is the one new
+  contract (Contracts §6).
+- **Assumption (skill-owner seam):** skill-scoped routes need a workspace guard analogous to the
+  agent path's `agentsRepo.getById(workspaceId, id)` — i.e. a `skillsRepo` ownership check — and
+  the eval repository's currently-hardcoded `owner_kind='agent'` filters generalized to accept an
+  owner kind. The eval module already lives beside `agents`; per onion-architecture it MUST NOT
+  import the `skills` sibling module — a shared skill-lookup goes through the container/`_shared`
+  (implementation-plan concern, named here as a seam).
+- **Assumption (skill run semantics):** running a skill's eval set exercises `reviewPullRequest`
+  with **that skill applied** to the review input; how a bare skill (not attached to an agent)
+  resolves a provider/model for its run is an implementation detail the plan must pin down (e.g.
+  a default review model), flagged here so it isn't assumed silently.
 
 ## User stories
 
@@ -145,8 +222,8 @@ behavior that fills that gap.
   **"→ eval case"** once, and a case is created from that finding with the correct expectation
   type, so I build a suite from real decisions instead of inventing scenarios.
 - **US-2 — See the eval set.** As a maintainer, in the agent's **Evals** tab I see all cases in
-  the set, each showing its name, expectation type (`must_find` / `must_not_flag`), and origin
-  `file:line`, so I know what the agent is being held to.
+  the set, each showing its name, its expected output (a findings array, or empty `[]` =
+  expect-zero), and origin `file:line`, so I know what the agent is being held to.
 - **US-3 — Run the suite.** As a maintainer, I click **Run** and the agent is executed against
   every case in the set, producing one run with metrics, so I can measure the current agent.
 - **US-4 — Read the metrics.** As a maintainer, a completed run shows **recall**, **precision**,
@@ -167,16 +244,37 @@ behavior that fills that gap.
 - **US-10 — Comparable runs.** As a maintainer, every run uses the **same frozen inputs**, so a
   metric change is attributable to the agent change, not to PR drift.
 
+*Added in the 2026-07-11 revision:*
+- **US-11 — Edit a case.** As a maintainer, I click **Edit** on a case and a modal opens
+  pre-filled with its data; I adjust its **name** and **expected output** (its frozen input is
+  shown read-only) and Save, so I can correct/curate a case without deleting and re-promoting it.
+- **US-12 — Author a case by hand.** As a maintainer, I click **"New eval case"** and author a
+  case from scratch — its input (diff/files/PR meta) and expected output — with **no origin
+  finding**, so I can add scenarios the accept/dismiss stream never produced.
+- **US-13 — Run one case.** As a maintainer, I click **Run** on a single case (or **Run case**
+  in the modal / toggle **Run on save**) and only that case executes, so I can iterate on one
+  case without paying to run the whole set.
+- **US-14 — Skill eval set.** As a maintainer editing a **skill**, I open its **Evals** tab and
+  see, run, edit, and delete the skill's own eval cases with the same metrics, so a skill's
+  contribution to review quality is measurable, not just an agent's.
+- **US-15 — Cross-agent dashboard.** As a maintainer, I open the **Eval Dashboard** (`/eval`)
+  and see every reviewer agent with its recall/precision/citation_accuracy and a recent-runs
+  feed across all agents, so I can triage which agent regressed without opening each editor.
+- **US-16 — Agent detail page.** As a maintainer, I open an agent's eval detail
+  (`/eval/[agentId]`) and see metric cards with deltas, a metric-trend chart over runs, and a
+  runs table where I select two rows to open a **Compare runs** modal, so I can inspect one
+  agent's trajectory on a full-page surface.
+
 ## Acceptance criteria (EARS)
 
 **Case creation (from a finding)**
 - **AC-1 (US-1)** — WHEN a user triggers "→ eval case" on a finding whose `accepted_at` is set,
-  the system SHALL create an `eval_case` owned by the finding's agent with expectation type
-  **`must_find`** capturing the finding's `file`, `start_line`, `end_line`, and the frozen diff
-  fragment. · verify: it
+  the system SHALL create an `eval_case` owned by the finding's agent whose `expected_output` is a
+  **single-entry `ExpectedFinding[]`** capturing the finding's `file`, `start_line`, `end_line`
+  (and its `severity`/`category`/`title`), plus the frozen diff fragment. · verify: it
 - **AC-2 (US-1)** — WHEN a user triggers "→ eval case" on a finding whose `dismissed_at` is set,
-  the system SHALL create an `eval_case` with expectation type **`must_not_flag`** capturing the
-  same `file:line` + frozen diff fragment. · verify: it
+  the system SHALL create an `eval_case` whose `expected_output` is the **empty array `[]`**
+  (expect zero findings), capturing the same frozen diff fragment. · verify: it
 - **AC-3 (US-1)** — IF a user triggers "→ eval case" on a finding that has **neither** been
   accepted nor dismissed, THEN the system SHALL reject the request with a validation error and
   create **no** case (an expectation type cannot be derived). · verify: it
@@ -188,7 +286,8 @@ behavior that fills that gap.
   than creating a duplicate. · verify: it
 - **AC-5 (US-2)** — WHEN the Evals tab requests the set for an agent, the system SHALL return
   every `eval_case` with `owner_kind='agent'` and `owner_id` = that agent, each carrying its
-  name, expectation type, and origin `file:line`. · verify: it
+  name, its `expected_output` array (empty `[]` = expect-zero), and origin `file:line`. ·
+  verify: it
 
 **Run the agent against the set**
 - **AC-6 (US-3)** — WHEN `POST /agents/:id/eval-runs` is called, the system SHALL execute the
@@ -208,28 +307,34 @@ behavior that fills that gap.
 **Scoring (code only, zero LLM)**
 - **AC-10 (US-9)** — WHEN a run is scored, the system SHALL compute `recall`, `precision`, and
   `citation_accuracy` **without invoking any LLM/model** in the scoring path. · verify: unit
-- **AC-11 (US-4)** — A produced finding SHALL count as a **match** for an expectation **iff** the
-  finding's `file` equals the expectation's `file` **AND** the finding's `[start_line,end_line]`
-  overlaps the expectation's `[start_line,end_line]`. · verify: unit
-- **AC-12 (US-4)** — The system SHALL compute **recall** = (number of `must_find` cases whose
-  expected `file:line` is matched by ≥1 produced finding) ÷ (number of `must_find` cases). ·
-  verify: unit
+- **AC-11 (US-4)** — A produced finding SHALL count as a **match** for an **expected-finding
+  entry** **iff** the finding's `file` equals the entry's `file` **AND** the finding's
+  `[start_line,end_line]` overlaps the entry's `[start_line, end_line]` (an entry with only
+  `start_line` is treated as the range `[start_line, start_line]`); the entry's
+  `severity`/`category`/`title` do NOT affect the match. · verify: unit
+- **AC-12 (US-4)** — The system SHALL compute **recall** = (number of **expected-finding
+  entries**, across all cases, matched by ≥1 produced finding of their own case) ÷ (total number
+  of expected-finding entries across all cases). Empty-array (`[]`) cases contribute zero entries
+  and do not affect recall. · verify: unit
 - **AC-13 (US-4)** — The system SHALL compute **precision** = TP ÷ (TP + FP), where TP =
-  produced findings matching a `must_find` expectation and FP = produced findings matching a
-  `must_not_flag` expectation. · verify: unit
+  produced findings that match ≥1 expected entry of their own case, and FP = produced findings on
+  a case whose expected array is **empty (`[]`)** (an expect-zero case — every finding it produces
+  is a false positive). · verify: unit
 - **AC-14 (US-4)** — The system SHALL compute **citation_accuracy** = kept ÷ (kept + dropped)
   from the **grounding gate** (`groundFindings`) over the produced findings — the fraction of
   findings that survived citation grounding. · verify: unit
-- **AC-15 (US-4)** — For each case, the system SHALL record a per-trace `pass` boolean:
-  a `must_find` case passes iff its expected finding is matched; a `must_not_flag` case passes
-  iff **no** produced finding matches its region. · verify: unit
-- **AC-16 (US-4)** — IF a metric's denominator is zero (e.g. no `must_find` cases → recall; no
-  produced findings → precision/citation_accuracy), THEN the system SHALL report that metric as
-  the defined empty convention (**1.0**) rather than divide by zero or emit `NaN`. · verify: unit
-- **AC-16a (US-4)** — A produced finding that matches **neither** a `must_find` nor a
-  `must_not_flag` region SHALL NOT count against **precision** — only findings matching a
-  `must_not_flag` region count as FP (confirmed: unmatched findings are inert, not noise). ·
-  verify: unit
+- **AC-15 (US-4)** — For each case, the system SHALL record a per-trace `pass` boolean: a case
+  with a **non-empty** expected array passes iff **EVERY** expected entry is matched by ≥1
+  produced finding; a case with an **empty** expected array (`[]`) passes iff the agent produced
+  **no** finding for it. · verify: unit
+- **AC-16 (US-4)** — IF a metric's denominator is zero (e.g. no expected-finding entries anywhere
+  → recall; TP + FP = 0 → precision; no grounded findings → citation_accuracy), THEN the system
+  SHALL report that metric as the defined empty convention (**1.0**) rather than divide by zero or
+  emit `NaN`. · verify: unit
+- **AC-16a (US-4)** — A produced finding on a **non-empty-expectation** case that matches **none**
+  of that case's expected entries SHALL NOT count against **precision** — only findings on an
+  **empty-expectation (`[]`)** case count as FP (confirmed: extra findings on a must-find case are
+  inert, not noise). · verify: unit
 
 **Persist, history, compare**
 - **AC-17 (US-4)** — WHEN a run completes, the system SHALL persist an `eval_run_batches` row
@@ -252,18 +357,87 @@ behavior that fills that gap.
 
 **UI**
 - **AC-21 (US-1)** — WHERE a finding has been accepted or dismissed, the `FindingCard` SHALL
-  render a **"→ eval case"** action that creates the case on click and reflects success. ·
+  render a **"Turn into eval case"** action that, on click, **opens the `EvalCaseModal`
+  pre-filled from that finding** (input diff/file:line + derived expectation) — **revised**: it
+  no longer calls create directly; creation happens on the modal's Save/Run case (AC-32). ·
   verify: unit
-- **AC-22 (US-2)** — The Agent Editor SHALL expose an **Evals** tab listing the agent's cases, a
-  **Run** control, the latest run's metrics, run history, and a two-run comparison view. ·
-  verify: unit
+- **AC-22 (US-2, US-13)** — The Agent Editor SHALL expose an **Evals** tab showing the agent's
+  latest metric tiles (recall, precision, citation_accuracy, traces-passed), a **"Run all evals"**
+  control, a **"New eval case"** control, and the case list where **each case row exposes Run,
+  Edit, and Delete** controls and a pass/fail indicator. **Revised:** run history and the two-run
+  comparison move to the dedicated agent-detail route (AC-37); the tab links to it via a **"View
+  full dashboard →"** affordance. · verify: unit
 - **AC-23 (US-7)** — WHEN a comparison shows a run made after a prompt change, the UI SHALL
   display each metric's direction of change (up/down/flat) versus the compared run, so a
   precision drop from a broken prompt is visibly rendered. · verify: unit
 
+**Edit, manual create, single-case run (added 2026-07-11)**
+- **AC-25 (US-11)** — WHEN `PUT /agents/:id/eval-cases/:caseId` is called with a new **name**,
+  **`expected_output`**, and/or **notes**, the system SHALL update those fields on the case and
+  return the updated `EvalCase`, while leaving the case's frozen **`input_diff` / `input_files` /
+  `input_meta` unchanged**. · verify: it
+- **AC-26 (US-11)** — IF the edit request attempts to change the case's `input_diff` /
+  `input_files` / `input_meta` (the frozen input), THEN the system SHALL ignore/reject those
+  fields (the input is immutable — Non-goals), so an edit cannot silently re-freeze a different
+  input under the same case id. · verify: it
+- **AC-27 (US-11/EC-13)** — WHEN a case with prior run history is edited, the system SHALL
+  **retain** its existing `eval_runs` rows (an edit does not delete run history), so past runs
+  remain viewable; the run history is not retroactively re-scored against the new expectation.
+  · verify: it
+- **AC-28 (US-12)** — WHEN a "New eval case" is created with a hand-authored input + expected
+  output (no `finding_id`), the system SHALL persist an `eval_case` owned by the agent with
+  **no origin finding** in `input_meta`, and it SHALL appear in the agent's set (AC-5). ·
+  verify: it
+- **AC-29 (US-13)** — WHEN a single case is run (per-case Run / modal Run case), the system
+  SHALL execute the owning agent against **only that case's** frozen input, score it in code
+  (same rules as AC-11..16), persist one `eval_runs` row, and return that case's result
+  (`EvalRunResult`) — without running the rest of the set. · verify: it
+- **AC-30 (US-13)** — WHERE the `EvalCaseModal`'s **"Run on save"** toggle is on, Save SHALL
+  persist the case **and then** run that single case (AC-29) in one action; WHERE it is off,
+  Save SHALL persist only. · verify: unit
+
+**Skill-owned eval sets (added 2026-07-11 — reverses the prior Non-goal)**
+- **AC-31 (US-14)** — The eval module SHALL support `owner_kind='skill'` end-to-end: listing,
+  creating (from a finding **or** hand-authored), editing, deleting, and running a skill's eval
+  cases via **skill-scoped** endpoints, workspace-scoped to the caller (mirroring the agent
+  path). · verify: it
+- **AC-32 (US-14)** — WHEN a skill's eval set is run, the system SHALL execute the **review
+  engine with that skill linked/applied** against each case's frozen input and score in code
+  (AC-10..16), so the metrics reflect the skill under test. · verify: it
+- **AC-33 (US-14)** — The `SkillEditor` SHALL expose an **Evals** tab mirroring the Agent
+  Editor's (case list with per-case Run/Edit/Delete, a "New eval case" control, and the latest
+  metric tiles), reading/writing the skill-scoped endpoints (AC-31). · verify: unit
+
+**`EvalCaseModal` (added 2026-07-11)**
+- **AC-34 (US-1/US-11/US-12)** — The `EvalCaseModal` SHALL render an editable **Name**, an
+  **Input** view with **Diff / Files / PR meta** tabs (read-only when editing a
+  finding-promoted case; editable when authoring a new case), an **Expected output** editor with
+  a validity indicator and a **"Finding skeleton"** helper, an inline **last-run status** line,
+  a **"Run on save"** toggle, and **Cancel / Run case / Save** actions. · verify: unit
+- **AC-35 (US-1/US-12)** — WHEN the modal is opened from a finding, its fields SHALL be
+  pre-filled from that finding (input diff, file:line, derived expectation); WHEN opened via
+  "New eval case", the fields SHALL start empty for hand-authoring. · verify: unit
+
+**Eval Dashboard + agent detail pages (added 2026-07-11 — new surfaces)**
+- **AC-36 (US-15)** — The **workspace-level** route `/eval` (not repo-scoped) SHALL render a list
+  of the workspace's reviewer agents,
+  each with its aggregated **recall / precision / citation_accuracy** (and a trend sparkline),
+  plus a **"Recent eval runs · all agents"** table whose rows link to the corresponding agent's
+  eval detail. · verify: unit
+- **AC-37 (US-16)** — The route `/eval/[agentId]` SHALL render metric cards with **deltas vs.
+  the prior run**, a **metric-trend line chart** (recall/precision/citation over runs), and a
+  **runs table with row-select checkboxes**; selecting exactly two rows and invoking **Compare**
+  SHALL open the two-run **Compare runs** modal (per-metric deltas + cost, AC-20). · verify:
+  unit
+- **AC-38 (US-15/US-16)** — The dashboard/detail pages SHALL be backed by read endpoints
+  returning the already-scaffolded **`EvalDashboard`** shape (per-owner `current` metrics,
+  `delta`, `trend[]`, `recent_runs[]`, `alert`) for an agent, and a cross-agent summary for
+  `/eval`; these read paths make **no LLM call**. · verify: it
+
 **Verification gate**
-- **AC-24 (US-9)** — The feature's tests (case creation, scoring, run, history, compare) SHALL
-  run green under `pnpm verify:l06`. · verify: e2e
+- **AC-24 (US-9)** — The feature's tests (case creation, edit, manual create, single + full-set
+  run, scoring, history, compare, skill-scoped, dashboard) SHALL run green under
+  `pnpm verify:l06`. · verify: e2e
 
 ## Edge cases
 
@@ -272,19 +446,20 @@ behavior that fills that gap.
   exists (AC-21).
 - **EC-2 — Empty eval set.** Run on an agent with zero cases → `traces_total=0`, metrics use the
   empty convention, zero LLM calls (AC-8, AC-16).
-- **EC-3 — Only `must_find` (no `must_not_flag`) cases, or vice versa.** Recall defined only over
-  `must_find`; precision's FP term only over `must_not_flag`. A missing category → its
-  denominator-zero convention applies (AC-16), never `NaN`.
-- **EC-4 — Agent produces zero findings on a `must_find` case.** That case fails (recall
-  contribution 0); precision/citation over zero produced findings use the empty convention
-  (AC-16).
-- **EC-5 — Agent flags a `must_not_flag` region.** That produced finding is a **false positive**
-  → lowers precision (AC-13); the case fails (AC-15). This is the signal a broken prompt trips
-  (US-7).
-- **EC-6 — Finding matched by multiple expectations / multiple findings match one expectation.**
-  Matching is by file + line overlap (AC-11); recall counts a `must_find` case as satisfied if
-  **≥1** finding matches (dedup at the case level), and precision counts produced findings
-  (a finding matching a `must_find` expectation is one TP).
+- **EC-3 — Only cases with expected entries (no expect-zero cases), or vice versa.** Recall is
+  defined only over expected-finding entries; precision's FP term only over empty-expectation
+  (`[]`) cases. A missing category → its denominator-zero convention applies (AC-16), never `NaN`.
+- **EC-4 — Agent produces zero findings on a case that expects entries.** That case fails (its
+  expected entries go unmatched → recall contribution 0); precision/citation over zero produced
+  findings use the empty convention (AC-16).
+- **EC-5 — Agent flags a finding on an expect-zero (`[]`) case.** That produced finding is a
+  **false positive** → lowers precision (AC-13); the case fails (AC-15). This is the signal a
+  broken prompt trips (US-7).
+- **EC-6 — One entry matched by multiple findings / one finding matches multiple entries.**
+  Matching is by file + line overlap (AC-11); recall counts an expected entry as satisfied if
+  **≥1** finding matches it (dedup at the entry level), and precision counts produced findings
+  (a finding matching an expected entry is one TP). A case with multiple expected entries passes
+  only when **all** its entries are individually matched (AC-15).
 - **EC-7 — Frozen diff no longer parses / is malformed.** A case whose `input_diff` cannot be
   parsed into a `UnifiedDiff` at run time → that case is recorded as an **errored** trace,
   counted in `traces_errored`, excluded from `recall`/`precision`/`citation_accuracy`
@@ -304,6 +479,35 @@ behavior that fills that gap.
 - **EC-12 — Cost unpriced.** If the provider returns no cost and estimation yields null, the
   run's `cost_usd` is `null` and renders as "—" (never 0 masquerading as free).
 
+*Added in the 2026-07-11 revision:*
+- **EC-13 — Editing a case that has run history (RESOLVED 2026-07-11).** An edit to a case's
+  name/`expected_output` keeps its prior `eval_runs` rows **exactly as they are** (AC-27); those
+  historical runs were scored against the **old** expectation and are **not** re-scored, flagged,
+  or reset — and the UI gives them **no special treatment**. Comparing a pre-edit run to a
+  post-edit run is accepted as "apples vs oranges" with **no mitigation**: runs are labeled by
+  `agent_version_id` (Dependencies), and the reader interprets a cross-edit comparison at their
+  own discretion. The system deliberately does not track a per-case expectation version.
+- **EC-14 — `expected_output` representation (RESOLVED 2026-07-11).** The canonical shape is the
+  design's **JSON array of expected findings** (`ExpectedFinding[]`, Contracts §1), not the old
+  single-region `EvalExpectation` union. `[]` means **"expect 0 findings in scope"** (the former
+  `must_not_flag`); a non-empty array asserts one-or-more must-find regions. Legacy single-union
+  rows are normalized at read time (Contracts §1). **One behavioral consequence:** a legacy
+  region-scoped `must_not_flag` (which only penalized findings inside its region) normalizes to a
+  whole-case `[]` (which penalizes **any** produced finding on that case). Because each case's
+  frozen `input_diff` is a single fragment centered on that region, the two are equivalent in
+  practice; where they differ, the new whole-case semantics wins (it is the canonical rule).
+- **EC-15 — Invalid hand-authored input.** A manually-authored "New eval case" whose
+  `input_diff` does not parse into a `UnifiedDiff`, or whose `expected_output` is not valid
+  JSON, SHALL be rejected at Save with a validation error (never persisted in a state that would
+  make every future run of it an errored trace by construction).
+- **EC-16 — Skill with no linked agent / no context.** Running a **skill's** eval set exercises
+  the review engine with that skill applied; if the skill has no body/context yet, the run still
+  completes and its metrics reflect an empty-skill baseline (not an error). The skill run does
+  not require the skill to be linked to any agent.
+- **EC-17 — Dashboard/detail with zero runs.** `/eval` and `/eval/[agentId]` for an
+  owner that has never run SHALL render an **empty/first-run state** (no chart, "no runs yet"),
+  not an error or a division-by-zero metric (reuses the AC-16 empty convention for `current`).
+
 ## Design & workflows
 
 Two flows — **create a case from a finding**, and **run + score the set** — over the
@@ -314,7 +518,7 @@ model calls are the agent-under-test reviewing each frozen case.
 flowchart TD
   subgraph Create [One-click case creation]
     FC[FindingCard<br/>accepted or dismissed] -->|POST create eval case| ES1[eval service]
-    ES1 -->|derive expectation:<br/>accepted→must_find<br/>dismissed→must_not_flag| ES2[freeze file:line + diff fragment]
+    ES1 -->|derive expected_output:<br/>accepted→single-entry array<br/>dismissed→empty array| ES2[freeze file:line + diff fragment]
     ES2 --> DB1[(eval_cases)]
   end
 
@@ -354,22 +558,112 @@ Interface-level notes (NOT implementation):
   user-facing "run" (agent vs the whole set) is one **`eval_run_batches`** row, with each case's
   `eval_runs` row linked via `batch_id` (Contracts §5, Dependencies).
 
+### Surfaces & flows added in the 2026-07-11 revision
+
+The design targets in `specs/design/eval-pipeline/` (indexed by its `README.md`) are the source
+of truth for these surfaces. Current-vs-target: `04-current-state-findingcard-turn-into-eval-case.png`
+is the shipped no-modal state; everything `05`–`09` is target.
+
+- **`EvalCaseModal`** (`09-target-evalcasemodal.png`) — a client component under
+  `client/src/app/agents/[id]/_components/AgentEditor/_components/EvalCaseModal/`. Opened from
+  `FindingCard`'s "Turn into eval case", from the Evals-tab **Edit** (existing case), or from
+  **New eval case** (empty). **Input** (Diff/Files/PR meta) is read-only for a finding-promoted
+  or already-saved case (the frozen input); **Name** + **Expected output** are editable; **Run
+  case** / **Run on save** trigger a single-case run (AC-29/AC-30).
+- **Agent Editor Evals tab** (`08-target-agenteditor-evalstab.png`) — reworked to metric tiles +
+  per-case Run/Edit/Delete + "New eval case" + "Run all evals" + a "View full dashboard →" link;
+  run history and inline compare **move out** to the detail route (AC-22, AC-37).
+- **Eval Dashboard** `/eval` (`05-target-eval-dashboard.png`) and **agent detail**
+  `/eval/[agentId]` (`06-...` + `07-target-compare-runs-modal.png`) — new App-Router routes
+  under `client/src/app/eval/` (`client/src/app/eval/page.tsx` and
+  `client/src/app/eval/[agentId]/page.tsx`). **DECIDED 2026-07-11 — these are workspace-level
+  routes** (top-level `/eval`, **not** nested under a repo-scoped path like `/skills-lab/eval`),
+  matching the design screenshots and consistent with agents and skills already being
+  workspace-level entities; the dashboard is workspace-global, not repo-scoped. Per
+  frontend-architecture, page.tsx stays thin and composes route-private `_components`; both read
+  the `EvalDashboard` contract via TanStack Query hooks in `client/src/lib/hooks/eval`.
+
+```mermaid
+flowchart TD
+  subgraph Author [Create / edit a case]
+    FC2[FindingCard<br/>Turn into eval case] --> MOD[EvalCaseModal<br/>pre-filled from finding]
+    NEW((New eval case)) --> MOD
+    EDT((Edit on a case)) --> MOD
+    MOD -->|Save · from finding| P1[POST /agents/:id/eval-cases]
+    MOD -->|Save · manual| P2[POST /agents/:id/eval-cases · manual body]
+    MOD -->|Save · existing| P3[PUT /agents/:id/eval-cases/:caseId<br/>name · expected_output · notes only]
+    MOD -->|Run case / Run on save| P4[POST /agents/:id/eval-cases/:caseId/eval-run<br/>single case → EvalRunResult]
+  end
+
+  subgraph Surfaces [Read surfaces]
+    TAB[Evals tab · agent OR skill<br/>tiles + per-case Run/Edit/Delete] -->|View full dashboard →| DET
+    DASH[/eval · all agents<br/>metrics + recent runs] -->|row / agent| DET[/eval/:agentId<br/>cards+deltas · trend chart · runs table]
+    DET -->|select 2 runs · Compare| CMP[Compare runs modal<br/>per-metric deltas + cost]
+    DASH -. GET dashboard .-> ED[[EvalDashboard contract]]
+    DET  -. GET dashboard .-> ED
+  end
+
+  subgraph Skill [Skill-owned set]
+    SKED[SkillEditor · Evals tab] --> SK[skill-scoped eval endpoints<br/>owner_kind='skill']
+  end
+```
+
 ## Contracts
 
 Interface-level shapes only (the repo's single vendored Zod source is the home — most of these
 **already exist**; this section states the shapes the behavior depends on and the **gaps** to
 close). No implementation code.
 
-**1. Expectation type (GAP — not a column today).** The `accepted`/`dismissed`-derived
-expectation is stored inside `eval_cases.expected_output` (jsonb) as a discriminated shape,
-avoiding a migration to the given schema:
+**1. `expected_output` = an array of expected findings (DECIDED 2026-07-11 — the design's
+finding-array shape is canonical; supersedes the old single-region `EvalExpectation` union).**
+The case's expected output is stored at `eval_cases.expected_output` (jsonb) as a **JSON array
+of expected-finding entries**, matching the `EvalCaseModal`'s Expected-output editor
+(`09-target-evalcasemodal.png`):
 
 ```
-EvalExpectation =
-  | { type: 'must_find';     file: string; start_line: number; end_line: number }
-  | { type: 'must_not_flag'; file: string; start_line: number; end_line: number }
-// stored at eval_cases.expected_output; origin finding id may be kept in input_meta
+ExpectedFinding = {
+  file: string
+  start_line: number
+  end_line?: number          // defaults to start_line; used as [start_line, end_line] by match() (AC-11)
+  severity?: Severity        // descriptive/authoring only — NOT used by match() (from the "Finding skeleton" helper)
+  category?: FindingCategory // descriptive/authoring only — NOT used by match()
+  title?: string             // descriptive/authoring only — NOT used by match()
+}
+
+// eval_cases.expected_output : ExpectedFinding[]   (jsonb)
+//   []          → "expect ZERO findings in scope" (precision-only case; this is what the old
+//                 `must_not_flag` meant — every produced finding on this case is a false positive)
+//   [e1, e2, …] → the case passes iff EVERY entry is matched by ≥1 produced finding
+//                 (NEW: a single case can now assert MULTIPLE must-find regions)
+// origin finding id may be kept in input_meta.
 ```
+
+Only `file` + `start_line` are load-bearing for scoring; `severity`/`category`/`title` are
+captured for display and the modal's **"Finding skeleton"** helper but **do not** participate in
+`match()` (the underlying match rule stays file-equal + line-range overlap, AC-11).
+
+**Promotion-from-a-finding → array (AC-1/AC-2):** an **accepted** finding maps to a
+single-entry array `[{ file, start_line, end_line, severity, category, title }]` (a must-find
+case); a **dismissed** finding maps to the empty array `[]` (an expect-zero / precision-only
+case).
+
+**Legacy rows (DECIDED — normalize at read time, no destructive migration).** The 5 seeded demo
+cases and any user-promoted cases persisted under the old single-object `EvalExpectation` union
+(`{ type: 'must_find' | 'must_not_flag', file, start_line, end_line }`) are coerced to the new
+array shape at the scoring/DTO boundary by a **pure, deterministic normalize shim**:
+`{type:'must_find', …}` → `[{ file, start_line, end_line }]`; `{type:'must_not_flag', …}` → `[]`.
+The seed script (`db:seed`) is updated to emit the new array shape directly, so re-seeding
+regenerates the demo cases in the canonical form; the shim only covers already-persisted rows so
+old cases keep scoring without a data migration. See EC-14 for the one behavioral consequence of
+mapping a region-scoped `must_not_flag` to a whole-case `[]`.
+
+**Dependency for the implementation plan (flag, not resolved here):** the canonical
+`ExpectedFinding[]` shape (and the retirement/normalization of `EvalExpectation`) must land in
+the single Zod contract source and its **two vendored copies**
+(`server/src/vendor/shared/contracts/` and the client's copy), plus `helpers.deriveExpectation`,
+`scoring.ts`, `scoring.test.ts`, and `seed.ts`. `expected_output` is already `z.unknown()` on the
+wire in both `EvalCase` and `EvalCaseInput`, so this is a scoring/DTO-layer representation change,
+not a wire-schema break.
 
 **2. Create-a-case-from-a-finding request (GAP — a finding-scoped create path).** Distinct
 from the generic `EvalCaseInput` (which takes a raw diff): this derives everything from an
@@ -385,18 +679,23 @@ EvalCaseFromFindingInput { finding_id: string }
 
 ```
 score(
-  produced: Finding[],            // findings the agent produced for one case's input
-  expectations: EvalExpectation[],// the case expectations in scope
-  grounding: GroundingResult      // { kept, dropped } from groundFindings(produced, diff)
+  cases: {                        // one entry per eval case in scope
+    name: string;
+    expected: ExpectedFinding[];  // the case's expected-output array ([] = expect zero)
+    produced: Finding[];          // grounded findings the agent produced for THIS case's input
+  }[],
+  grounding: GroundingCounts      // { kept, dropped } pooled from groundFindings(produced, diff)
 ) : {
-  recall: number;                 // AC-12
-  precision: number;              // AC-13
-  citation_accuracy: number;      // AC-14  = kept / (kept + dropped)
+  recall: number;                 // AC-12  — matched expected entries / total expected entries
+  precision: number;              // AC-13  — TP / (TP + FP)
+  citation_accuracy: number;      // AC-14  — kept / (kept + dropped)
   per_trace: { name: string; pass: boolean; expected: unknown; actual: unknown }[]; // AC-15
 }
-// match(finding, expectation) := finding.file === expectation.file
+// match(finding, entry) := finding.file === entry.file
 //   && rangesOverlap([finding.start_line, finding.end_line],
-//                    [expectation.start_line, expectation.end_line])   // AC-11
+//                    [entry.start_line, entry.end_line ?? entry.start_line])   // AC-11
+// per case: non-empty expected → passes iff EVERY entry matched (≥1 produced finding each);
+//           empty expected []  → passes iff the case produced NO finding (AC-15).
 ```
 
 The aggregate persisted per run is the **existing** `EvalRun`
@@ -416,6 +715,47 @@ GET  /agents/:id/eval-runs        → EvalRunRecord[] (history, chronological)  
 GET  /agents/:id/eval-runs/compare?a=<run>&b=<run>
                                   → { a: EvalRun, b: EvalRun, delta: {recall,precision,citation_accuracy} }  (AC-20)
 ```
+
+**6. Edit / manual-create / single-run / skill / dashboard endpoints (GAP — added 2026-07-11).**
+The **contract types already exist** for most of these — the gap is the routes + skill-owner
+support in service/repository (both hardwire `'agent'` today).
+
+```
+PUT  /agents/:id/eval-cases/:caseId  → EvalCaseEditInput → EvalCase        (AC-25/26)
+       // EvalCaseEditInput = { name?, expected_output?, notes? }  — a curation subset of the
+       // existing EvalCaseInput. Frozen input (input_diff/files/meta) is NOT accepted here.
+POST /agents/:id/eval-cases          → (already from-finding) ALSO accepts a manual body:
+       // manual create = EvalCaseInput (already in eval-ci.ts: owner_kind, owner_id, name,
+       // input_diff, input_files, input_meta, expected_output, notes). Route resolves owner
+       // from :id; body carries no finding_id.  (AC-28)
+POST /agents/:id/eval-cases/:caseId/eval-run  → EvalRunResult   (single-case run, AC-29/30)
+       // EvalRunResult { run_id, case_id, result: EvalRun } already exists in eval-ci.ts.
+
+// Skill-owned mirror (AC-31..33) — same shapes, owner_kind='skill':
+GET    /skills/:id/eval-cases              → EvalCase[]
+POST   /skills/:id/eval-cases              → EvalCaseInput (manual) | EvalCaseFromFindingInput → EvalCase
+PUT    /skills/:id/eval-cases/:caseId      → EvalCaseEditInput → EvalCase
+DELETE /skills/:id/eval-cases/:caseId      → { ok: true }
+POST   /skills/:id/eval-runs               → EvalRun
+POST   /skills/:id/eval-cases/:caseId/eval-run → EvalRunResult
+
+// Dashboard read paths (AC-36..38) — EvalDashboard + EvalTrendPoint already exist in eval-ci.ts:
+GET /agents/:id/eval-dashboard   → EvalDashboard   (agent detail: current, delta, trend[], recent_runs[], alert)
+GET /eval/dashboard              → cross-agent summary for /eval:
+                                   { agents: Array<{ agent, current, trend[] }>, recent_runs: EvalRunRecord[] }
+```
+
+Notes / shape decisions:
+- **`EvalCaseEditInput`** is a **new** narrow contract (the curation subset). It deliberately
+  excludes the frozen-input fields so AC-26 holds at the type level.
+- **`EvalCaseInput.expected_output` / `EvalCaseEditInput.expected_output`** are `z.unknown()` on
+  the wire and stored as jsonb; the canonical **runtime** representation is `ExpectedFinding[]`
+  (Contracts §1, DECIDED 2026-07-11) — the modal's Expected-output editor, manual authoring, and
+  scoring all consume that array shape, and legacy single-union rows are normalized to it at read
+  time. This is a scoring/DTO-layer decision, not a wire-schema change.
+- **Owner generalization:** the repository's hardcoded `eq(ownerKind, 'agent')` filters must
+  become owner-parameterized so `'skill'` works; `agentsRepo.getById` guard is paralleled by a
+  `skillsRepo` workspace guard for the skill routes (an implementation-plan concern, named here).
 
 **5. Run grouping (GAP — decided, new migration).** The scaffolded `eval_runs` has no column
 grouping the per-case rows of one whole-set execution into a single "run". A new
@@ -474,6 +814,13 @@ eval_runs.batch_id: uuid    // FK eval_run_batches, added to the existing per-ca
 - **Scoring (recall/precision/citation_accuracy)** — `[new: 0 LLM calls]`, pure code.
 - **DB tables + Zod contracts** — `[reused: scaffolded eval_cases/eval_runs + knowledge/eval-ci
   contracts]`.
+- **Single-case run** (modal Run case / per-case Run) — `[new: 1 LLM call for that one case]`;
+  same measured cost, recorded on that case's row (AC-29/30).
+- **Skill-set run** — `[new: 1 LLM call per case]` — the review engine with the skill applied
+  (AC-32); scoring stays `[new: 0 LLM calls]`.
+- **Eval Dashboard / agent-detail reads** — `[reused: scaffolded EvalDashboard + EvalTrendPoint
+  contracts]`, `[deterministic: aggregated from persisted eval_run_batches/eval_runs rows]`,
+  `[new: 0 LLM calls]` (AC-38).
 
 ## Untrusted inputs
 
@@ -489,8 +836,65 @@ grounding counts) and cannot be steered by content.
 
 ## Decisions log
 
-The following were open questions during authoring and are now resolved (confirmed by the
-feature owner); the resolutions are folded into the sections above:
+**2026-07-11 — Clarification resolution round (feature owner).** All **five**
+`[NEEDS CLARIFICATION]` items opened in the revision below were resolved by the feature owner and
+folded into the sections above; the `[NEEDS CLARIFICATION]` section is now removed (empty). The
+decisions:
+1. **`expected_output` shape → the design's finding-array is canonical.** `expected_output` is now
+   an **`ExpectedFinding[]`** (`file`, `start_line`, optional `end_line`/`severity`/`category`/
+   `title`); `[]` = "expect zero findings in scope" (former `must_not_flag`), a non-empty array
+   passes iff **every** entry is matched (a case can now assert **multiple** must-find regions).
+   The old single-region `EvalExpectation` union is retired. Scoring ACs **AC-11..AC-16a**
+   rewritten; the underlying `match()` rule (file-equal + line-range overlap) is unchanged. Also
+   touched: AC-1/AC-2/AC-5, US-2, Goals, the create-flow diagram, EC-3..EC-6, EC-14, Contracts
+   §1/§3/§6. **Old-case migration decided:** the new shape applies going forward; the 5 seeded
+   demo cases are **regenerated** to the array shape by the updated (idempotent) seed script, and
+   any already-persisted old-union rows (seeded or user-promoted) are **normalized at read time**
+   by a pure deterministic shim (`must_find` → single-entry array; `must_not_flag` → `[]`) — **no
+   destructive data migration**. Flagged for the plan: the `ExpectedFinding[]` change must land in
+   the single Zod source + **both vendored copies** and in `helpers`/`scoring`/`scoring.test`/`seed`.
+2. **Edit scope confirmed.** `EvalCaseModal` edits only `name` / `expected_output` / notes; the
+   frozen `input_diff`/files/PR-meta stay immutable (replace input = delete + create). Stated as
+   decided (AC-25/26; Non-goals); the "confirm" framing dropped.
+3. **Run-history comparability on edit → left as-is.** Editing a case's `expected_output` does
+   **not** flag, reset, or specially treat prior `eval_runs`; a pre-edit vs post-edit comparison
+   is accepted as "apples vs oranges" with no mitigation (EC-13, AC-27).
+4. **"Promote v7" / system-prompt diff → firm Non-goal.** Deferred out of scope (not tentative);
+   the Compare-runs modal shows per-metric deltas + cost only, no prompt diff, no Promote action.
+5. **`/eval` routes → workspace-level.** `client/src/app/eval/page.tsx` and
+   `client/src/app/eval/[agentId]/page.tsx` are workspace-level routes (not repo-scoped under
+   `/skills-lab/eval`), matching the design and agents/skills being workspace-level entities
+   (AC-36; Design & workflows).
+
+**2026-07-11 — Revision after design review (Олександр Юдаєв, 2026-07-09).** SPEC-03 shipped
+and was reviewed; the delivered UI/API drifted from the intended design because the design was
+not persisted anywhere. Status reset `approved → draft`. What changed vs. the original approved
+version:
+- **Two Non-goals reversed/narrowed.** (1) "Immutable case" is **narrowed**: only the case's
+  **input** (diff/files/PR-meta) stays frozen; **name/`expected_output`/notes are now editable**
+  via a new `PUT` endpoint (Goals; AC-25..27; Contracts §6). (2) "Skill-owned eval sets" is
+  **reversed** to a Goal: `SkillEditor` gets an Evals tab and the eval module gains skill-scoped
+  endpoints (AC-31..33, AC-35; the repository's hardcoded `owner_kind='agent'` must generalize).
+- **New user stories** US-11..US-16 (edit, manual create, single-case run, skill set, dashboard,
+  agent detail).
+- **New acceptance criteria** AC-25..AC-38 (numbering **continued**, not renumbered, to preserve
+  the shipped code's traceability comments); **AC-21 and AC-22 amended** (FindingCard now opens
+  the `EvalCaseModal` instead of creating directly; the Evals tab moves history/compare out to
+  the detail route and gains per-case Run/Edit/Delete + "New eval case").
+- **New surfaces** documented against saved screenshots in `specs/design/eval-pipeline/`:
+  `EvalCaseModal`, reworked Agent Editor Evals tab, `/eval` dashboard, `/eval/[agentId]` detail +
+  Compare-runs modal, `SkillEditor` Evals tab.
+- **New contracts** noted (Contracts §6): one new `EvalCaseEditInput`; the rest
+  (`EvalCaseInput`, `EvalRunResult`, `EvalDashboard`, `EvalTrendPoint`) already exist and are now
+  consumed. New endpoints: `PUT` edit, manual `POST` create, single-case run, the skill-scoped
+  mirror, and dashboard reads.
+- **Five open questions** were recorded under `[NEEDS CLARIFICATION]` rather than guessed — chiefly
+  the exact `expected_output` representation and the "Promote v7" scope. **All five were resolved
+  in the 2026-07-11 clarification-resolution round (entry above); the section is now removed.**
+
+**2026-07-07 — Original authoring.** The following were open questions during authoring and are
+now resolved (confirmed by the feature owner); the resolutions are folded into the sections
+above:
 
 - **Run grouping** → new `eval_run_batches` parent table (Dependencies, Contracts §5).
 - **Version provenance** → each batch records `agent_version_id` (Dependencies, AC-20, EC-11).

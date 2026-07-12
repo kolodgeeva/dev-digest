@@ -17,6 +17,7 @@ export function FindingsPanel({
   findings,
   prId,
   agentId = null,
+  agentName = null,
   repoFullName,
   headSha,
   focusFindingId = null,
@@ -28,6 +29,9 @@ export function FindingsPanel({
    *  Null for a seed/older review with no agent attached: "→ eval case" is
    *  hidden for those findings (no owning agent to create the case under). */
   agentId?: string | null;
+  /** Display-only subtitle for `EvalCaseModal` (SPEC-03 AC-21) — the same
+   *  review's `agent_name`, threaded alongside `agentId`. */
+  agentName?: string | null;
   repoFullName?: string | null;
   headSha?: string | null;
   /** Deep-linked finding (?finding) → expand + scroll + highlight this card. */
@@ -95,6 +99,8 @@ export function FindingsPanel({
               }
               evalCasePending={createEvalCase.isPending && createEvalCase.variables?.findingId === f.id}
               evalCaseDone={evalCasedIds.has(f.id)}
+              agentId={agentId}
+              agentName={agentName ?? undefined}
             />
           ))
         )}

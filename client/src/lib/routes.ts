@@ -13,5 +13,7 @@ export const routes = {
   skills: () => "/skills",
   skill: (id: string, tab?: string) => (tab ? `/skills/${id}?tab=${tab}` : `/skills/${id}`),
   conventions: () => "/conventions",
+  eval: () => "/eval",
+  evalDetail: (agentId: string) => `/eval/${agentId}`,
   settings: (section: string) => `/settings/${section}`,
 } as const;

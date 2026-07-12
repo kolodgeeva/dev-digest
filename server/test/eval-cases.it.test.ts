@@ -1,9 +1,14 @@
 /**
- * SPEC-03 Eval Pipeline — case creation (`POST/GET /agents/:id/eval-cases`).
- * Covers AC-1..AC-5 + AC-4a/EC-10 (dedupe). Testcontainers Postgres, gated on
- * Docker. Mirrors `test/pulls-findings-summary.it.test.ts`'s setup pattern:
- * seed the default workspace, hand-insert repo/PR/pr_files/review/finding
- * rows for full control over the finding's `accepted_at`/`dismissed_at`.
+ * SPEC-03 Eval Pipeline — case creation, edit, manual create, delete
+ * (`GET/POST/PUT/DELETE /agents/:id/eval-cases[...]`). Covers AC-1..AC-5,
+ * AC-4a/EC-10 (dedupe), AC-25..AC-28/EC-13/EC-15 (edit, manual create).
+ * Testcontainers Postgres, gated on Docker. Mirrors
+ * `test/pulls-findings-summary.it.test.ts`'s setup pattern: seed the default
+ * workspace, hand-insert repo/PR/pr_files/review/finding rows for full
+ * control over the finding's `accepted_at`/`dismissed_at`.
+ *
+ * Rewritten 2026-07-11 for the canonical `expected_output: ExpectedFinding[]`
+ * shape (Contracts §1) — `[]` = expect-zero, `[entry, …]` = must-find.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { startPg, dockerAvailable, type PgFixture } from './helpers/pg.js';
@@ -18,6 +23,13 @@ const d = hasDocker ? describe : describe.skip;
 const config = () => loadConfig({ ...process.env, NODE_ENV: 'test' } as NodeJS.ProcessEnv);
 
 const PATCH = '@@ -10,3 +10,4 @@\n   port: 3000,\n+  stripeKey: "sk_live_xxx",\n   redisUrl: x,';
+const VALID_DIFF = `diff --git a/src/manual.ts b/src/manual.ts
+--- a/src/manual.ts
++++ b/src/manual.ts
+@@ -1,2 +1,3 @@
+ line one,
++  added line,
+ line two,`;
 
 let repoSeq = 0;
 
@@ -98,7 +110,7 @@ d('SPEC-03 eval-cases (Testcontainers pg)', () => {
     return { app, agent: created.json() as { id: string } };
   }
 
-  it('AC-1/AC-2: promotes accepted → must_find and dismissed → must_not_flag, freezing file:line + diff', async () => {
+  it('AC-1/AC-2: promotes accepted → single-entry array and dismissed → empty array, freezing file:line + diff', async () => {
     const { app, agent } = await appAndAgent();
 
     const accepted = await seedFindingContext(pg.handle.db, workspaceId, 'accepted');
@@ -109,12 +121,16 @@ d('SPEC-03 eval-cases (Testcontainers pg)', () => {
     });
     expect(acceptedRes.statusCode).toBe(201);
     const acceptedCase = acceptedRes.json();
-    expect(acceptedCase.expected_output).toEqual({
-      type: 'must_find',
-      file: 'src/config.ts',
-      start_line: 11,
-      end_line: 11,
-    });
+    expect(acceptedCase.expected_output).toEqual([
+      {
+        file: 'src/config.ts',
+        start_line: 11,
+        end_line: 11,
+        severity: 'CRITICAL',
+        category: 'security',
+        title: 'Hardcoded Stripe secret key',
+      },
+    ]);
     expect(acceptedCase.input_diff).toContain('src/config.ts');
     expect(acceptedCase.owner_id).toBe(agent.id);
 
@@ -125,7 +141,7 @@ d('SPEC-03 eval-cases (Testcontainers pg)', () => {
       payload: { finding_id: dismissed.finding.id },
     });
     expect(dismissedRes.statusCode).toBe(201);
-    expect(dismissedRes.json().expected_output.type).toBe('must_not_flag');
+    expect(dismissedRes.json().expected_output).toEqual([]);
 
     await app.close();
   });
@@ -189,7 +205,7 @@ d('SPEC-03 eval-cases (Testcontainers pg)', () => {
     await app.close();
   });
 
-  it('AC-5: lists every case owned by the agent with name, expectation type, and origin file:line', async () => {
+  it('AC-5: lists every case owned by the agent with name, expectation array, and origin file:line', async () => {
     const { app, agent } = await appAndAgent();
     const a = await seedFindingContext(pg.handle.db, workspaceId, 'accepted');
     const b = await seedFindingContext(pg.handle.db, workspaceId, 'dismissed');
@@ -198,13 +214,141 @@ d('SPEC-03 eval-cases (Testcontainers pg)', () => {
 
     const list = (await app.inject({ method: 'GET', url: `/agents/${agent.id}/eval-cases` })).json();
     expect(list).toHaveLength(2);
-    const types = list.map((c: { expected_output: { type: string } }) => c.expected_output.type).sort();
-    expect(types).toEqual(['must_find', 'must_not_flag']);
+    const arrayLengths = list.map((c: { expected_output: unknown[] }) => c.expected_output.length).sort();
+    expect(arrayLengths).toEqual([0, 1]); // one expect-zero, one single-entry must-find
     for (const c of list) {
       expect(c.name).toEqual(expect.any(String));
       expect(c.owner_kind).toBe('agent');
-      expect(c.expected_output.file).toBe('src/config.ts');
     }
+
+    await app.close();
+  });
+
+  it('AC-25/26/27: PUT edits name/expected_output/notes only, ignores frozen-input fields, and retains run history', async () => {
+    const { app, agent } = await appAndAgent();
+    const ctx = await seedFindingContext(pg.handle.db, workspaceId, 'accepted');
+    const created = (
+      await app.inject({
+        method: 'POST',
+        url: `/agents/${agent.id}/eval-cases`,
+        payload: { finding_id: ctx.finding.id },
+      })
+    ).json();
+
+    // Seed a fake run row directly so we can assert it survives the edit (AC-27/EC-13).
+    await pg.handle.db.insert(t.evalRuns).values({
+      caseId: created.id,
+      batchId: null,
+      actualOutput: [],
+      status: 'pass',
+      pass: true,
+      recall: 1,
+      precision: 1,
+      citationAccuracy: 1,
+      durationMs: 10,
+      costUsd: 0.001,
+    });
+
+    const originalDiff = created.input_diff;
+    const putRes = await app.inject({
+      method: 'PUT',
+      url: `/agents/${agent.id}/eval-cases/${created.id}`,
+      payload: {
+        name: 'Renamed case',
+        expected_output: [{ file: 'src/other.ts', start_line: 5 }],
+        notes: 'curated',
+        // Attempting to smuggle a frozen-input change — the contract has no
+        // such field, so it's simply not applied (AC-26).
+        input_diff: 'ignored',
+      },
+    });
+    expect(putRes.statusCode).toBe(200);
+    const updated = putRes.json();
+    expect(updated.name).toBe('Renamed case');
+    expect(updated.expected_output).toEqual([{ file: 'src/other.ts', start_line: 5 }]);
+    expect(updated.notes).toBe('curated');
+    expect(updated.input_diff).toBe(originalDiff); // frozen input unchanged (AC-26)
+
+    const runsAfterEdit = (await app.inject({ method: 'GET', url: `/agents/${agent.id}/eval-runs` })).json();
+    expect(runsAfterEdit).toHaveLength(1); // prior run history retained (AC-27)
+
+    await app.close();
+  });
+
+  it('PUT on a case belonging to another agent 404s ("Case not found")', async () => {
+    const { app, agent: agentA } = await appAndAgent();
+    const { agent: agentB } = await appAndAgent();
+    const ctx = await seedFindingContext(pg.handle.db, workspaceId, 'accepted');
+    const created = (
+      await app.inject({
+        method: 'POST',
+        url: `/agents/${agentA.id}/eval-cases`,
+        payload: { finding_id: ctx.finding.id },
+      })
+    ).json();
+
+    const res = await app.inject({
+      method: 'PUT',
+      url: `/agents/${agentB.id}/eval-cases/${created.id}`,
+      payload: { name: 'Should not apply' },
+    });
+    expect(res.statusCode).toBe(404);
+
+    await app.close();
+  });
+
+  it('AC-28: manual "New eval case" create persists with no origin finding and appears in the set', async () => {
+    const { app, agent } = await appAndAgent();
+
+    const res = await app.inject({
+      method: 'POST',
+      url: `/agents/${agent.id}/eval-cases`,
+      payload: {
+        owner_kind: 'agent',
+        owner_id: agent.id,
+        name: 'Hand-authored case',
+        input_diff: VALID_DIFF,
+        expected_output: [{ file: 'src/manual.ts', start_line: 2 }],
+      },
+    });
+    expect(res.statusCode).toBe(201);
+    const created = res.json();
+    expect(created.input_meta).not.toHaveProperty('finding_id');
+
+    const list = (await app.inject({ method: 'GET', url: `/agents/${agent.id}/eval-cases` })).json();
+    expect(list.map((c: { id: string }) => c.id)).toContain(created.id);
+
+    await app.close();
+  });
+
+  it('EC-15: manual create rejects an unparseable diff and an invalid expected_output', async () => {
+    const { app, agent } = await appAndAgent();
+
+    const badDiff = await app.inject({
+      method: 'POST',
+      url: `/agents/${agent.id}/eval-cases`,
+      payload: {
+        owner_kind: 'agent',
+        owner_id: agent.id,
+        name: 'Bad diff',
+        input_diff: 'not a diff at all',
+        expected_output: [],
+      },
+    });
+    expect(badDiff.statusCode).toBe(422);
+
+    const badExpectation = await app.inject({
+      method: 'POST',
+      url: `/agents/${agent.id}/eval-cases`,
+      payload: {
+        owner_kind: 'agent',
+        owner_id: agent.id,
+        name: 'Bad expectation',
+        input_diff: VALID_DIFF,
+        expected_output: [{ garbage: true }],
+      },
+    });
+    expect(badExpectation.statusCode).toBe(422);
 
     await app.close();
   });
@@ -236,7 +380,7 @@ d('SPEC-03 eval-cases (Testcontainers pg)', () => {
         name: 'Foreign case',
         inputDiff: '',
         inputMeta: {},
-        expectedOutput: { type: 'must_find', file: 'x.ts', start_line: 1, end_line: 1 },
+        expectedOutput: [{ file: 'x.ts', start_line: 1 }],
       })
       .returning();
     const crossWsDelete = await app.inject({
@@ -255,6 +399,48 @@ d('SPEC-03 eval-cases (Testcontainers pg)', () => {
     // Deleting again (already gone) → 404, not a silent success.
     const redel = await app.inject({ method: 'DELETE', url: `/agents/${agent.id}/eval-cases/${caseId}` });
     expect(redel.statusCode).toBe(404);
+
+    await app.close();
+  });
+
+  it('AC-31: the skill-scoped mirror lists/creates/edits/deletes cases with owner_kind=skill', async () => {
+    const app = await buildApp({ config: config(), db: pg.handle.db });
+    const skillRes = await app.inject({
+      method: 'POST',
+      url: '/skills',
+      payload: { name: 'Eval Skill', type: 'custom', body: 'Flag anything suspicious.' },
+    });
+    const skill = skillRes.json() as { id: string };
+
+    const created = await app.inject({
+      method: 'POST',
+      url: `/skills/${skill.id}/eval-cases`,
+      payload: {
+        owner_kind: 'skill',
+        owner_id: skill.id,
+        name: 'Skill case',
+        input_diff: VALID_DIFF,
+        expected_output: [{ file: 'src/manual.ts', start_line: 2 }],
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    const evalCase = created.json();
+    expect(evalCase.owner_kind).toBe('skill');
+    expect(evalCase.owner_id).toBe(skill.id);
+
+    const edited = await app.inject({
+      method: 'PUT',
+      url: `/skills/${skill.id}/eval-cases/${evalCase.id}`,
+      payload: { name: 'Renamed skill case' },
+    });
+    expect(edited.statusCode).toBe(200);
+    expect(edited.json().name).toBe('Renamed skill case');
+
+    const list = (await app.inject({ method: 'GET', url: `/skills/${skill.id}/eval-cases` })).json();
+    expect(list).toHaveLength(1);
+
+    const del = await app.inject({ method: 'DELETE', url: `/skills/${skill.id}/eval-cases/${evalCase.id}` });
+    expect(del.statusCode).toBe(200);
 
     await app.close();
   });

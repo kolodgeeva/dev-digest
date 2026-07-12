@@ -21,21 +21,36 @@ export const evalCases = pgTable('eval_cases', {
 });
 
 /**
- * One "Run" click over an agent's whole eval set (SPEC-03 / L06). Parent of the
- * per-case `eval_runs` rows below (`batch_id`). `agentVersion` is a plain
- * INTEGER snapshot of `agents.version` at run time — NOT a FK into
- * `agent_versions` (that table has a composite PK `(agent_id, version)` and no
- * uuid `id` column to FK a uuid to; see the implementation plan's Decision log).
- * A run is labelled/compared by `agent_id` + `agent_version` together.
+ * One "Run" click over an owner's (agent OR skill) whole eval set (SPEC-03 /
+ * L06). Parent of the per-case `eval_runs` rows below (`batch_id`).
+ *
+ * Owner-generalized 2026-07-11 (spec Decision 2 / implementation plan Slice A
+ * A2): `ownerKind`/`ownerId` mirror `eval_cases`' own owner columns so a
+ * skill's eval-set run has a first-class batch row too, symmetric to an
+ * agent's. `agentId` is now NULLABLE — set only for `ownerKind='agent'` runs
+ * (kept as a real FK for agent-version provenance / cascade delete); a skill
+ * run's batch row MUST have a null `agentId` (never set it to the skill's id
+ * — that FK only ever points at `agents`). `agentVersion` is likewise
+ * nullable and, despite its name, holds the OWNER's version snapshot at run
+ * time (agent.version for an agent run, skill.version for a skill run) — a
+ * plain INTEGER, NOT a FK into `agent_versions` (that table has a composite PK
+ * `(agent_id, version)` and no uuid `id` column to FK a uuid to; see the
+ * implementation plan's Decision log). A run is labelled/compared by
+ * `owner_kind` + `owner_id` + `agent_version` together.
  */
 export const evalRunBatches = pgTable(
   'eval_run_batches',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    agentId: uuid('agent_id')
-      .notNull()
-      .references(() => agents.id, { onDelete: 'cascade' }),
-    agentVersion: integer('agent_version').notNull(),
+    // Zero-downtime NOT NULL rollout: migration 0014 added these nullable,
+    // 0015 backfilled every pre-existing row, this NOT NULL is enforced by
+    // migration 0016 — safe because no row can have a null value by then.
+    ownerKind: text('owner_kind', { enum: ['skill', 'agent'] }).notNull(),
+    ownerId: uuid('owner_id').notNull(),
+    // Nullable — only set (and only ever equal to ownerId) when ownerKind='agent'.
+    // A skill-owned batch's agentId MUST stay null (never the skill's own id).
+    agentId: uuid('agent_id').references(() => agents.id, { onDelete: 'cascade' }),
+    agentVersion: integer('agent_version'),
     ranAt: timestamp('ran_at', { withTimezone: true }).defaultNow().notNull(),
     recall: doublePrecision('recall').notNull(),
     precision: doublePrecision('precision').notNull(),
@@ -47,7 +62,7 @@ export const evalRunBatches = pgTable(
     // EC-12), NOT recomputed (root INSIGHTS: persist reviewer-core's own cost).
     costUsd: doublePrecision('cost_usd'),
   },
-  (t) => ({ agentIdx: index('eval_run_batches_agent_idx').on(t.agentId) }),
+  (t) => ({ ownerIdx: index('eval_run_batches_owner_idx').on(t.ownerKind, t.ownerId) }),
 );
 
 export const evalRuns = pgTable(

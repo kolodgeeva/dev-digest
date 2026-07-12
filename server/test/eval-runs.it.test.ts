@@ -1,13 +1,17 @@
 /**
  * SPEC-03 Eval Pipeline — running the set (`POST/GET /agents/:id/eval-runs`,
- * `GET /agents/:id/eval-runs/compare`). Covers AC-6, AC-7, AC-8, AC-17,
- * AC-17a, AC-18, AC-19, AC-20; EC-2 (empty set), EC-7 (malformed frozen
- * diff), EC-8 (LLM failure isolation), EC-11 (compare across agent
- * versions). Testcontainers Postgres, gated on Docker.
+ * `GET /agents/:id/eval-runs/compare`, `POST /agents/:id/eval-cases/:caseId/eval-run`).
+ * Covers AC-6, AC-7, AC-8, AC-17, AC-17a, AC-18, AC-19, AC-20, AC-29/30 (single-case
+ * run); EC-2 (empty set), EC-7 (malformed frozen diff), EC-8 (LLM failure
+ * isolation), EC-11 (compare across agent versions). Testcontainers Postgres,
+ * gated on Docker.
  *
  * Cases are inserted directly into `eval_cases` (not via the create-from-
  * finding route — that flow is covered by `test/eval-cases.it.test.ts`) so
  * each test controls the frozen `input_diff` / `expected_output` precisely.
+ *
+ * Rewritten 2026-07-11 for the canonical `expected_output: ExpectedFinding[]`
+ * shape (Contracts §1).
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { startPg, dockerAvailable, type PgFixture } from './helpers/pg.js';
@@ -20,6 +24,7 @@ import type {
   ChatMessage,
   CompletionRequest,
   CompletionResult,
+  ExpectedFinding,
   LLMProvider,
   ModelInfo,
   Review,
@@ -62,6 +67,13 @@ const REVIEW_FIXTURE: Review = {
   ],
 };
 
+const NO_FINDINGS_FIXTURE: Review = {
+  verdict: 'approve',
+  summary: 'Looks fine.',
+  score: 90,
+  findings: [],
+};
+
 /**
  * A provider that fails `completeStructured` ONLY when the prompt's task
  * line (`Eval case: <name>`, set by `runner.ts`) contains the given marker —
@@ -102,6 +114,40 @@ class SelectivelyFailingLLM implements LLMProvider {
   }
 }
 
+/**
+ * A minimal recording `LLMProvider` stub for `openrouter` (`MockLLMProvider`'s
+ * own `id` field is typed `'openai' | 'anthropic'` only) — used for the
+ * bare-skill run test so it can assert on the prompt content sent to the model
+ * (AC-32: the skill's own body is injected) and on call count (resolved via
+ * `resolveFeatureModel`, never an agent).
+ */
+class RecordingLLM implements LLMProvider {
+  readonly id: 'openrouter' = 'openrouter';
+  public calls: StructuredRequest<unknown>[] = [];
+  constructor(private fixture: Review) {}
+  async listModels(): Promise<ModelInfo[]> {
+    return [];
+  }
+  async complete(_req: CompletionRequest): Promise<CompletionResult> {
+    throw new Error('not used by the eval runner');
+  }
+  async completeStructured<T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> {
+    this.calls.push(req as StructuredRequest<unknown>);
+    return {
+      data: this.fixture as unknown as T,
+      model: req.model,
+      tokensIn: 100,
+      tokensOut: 50,
+      costUsd: 0.001,
+      raw: JSON.stringify(this.fixture),
+      attempts: 1,
+    };
+  }
+  async embed(texts: string[]): Promise<number[][]> {
+    return texts.map(() => []);
+  }
+}
+
 d('SPEC-03 eval-runs (Testcontainers pg)', () => {
   let pg: PgFixture;
   let workspaceId: string;
@@ -126,17 +172,18 @@ d('SPEC-03 eval-runs (Testcontainers pg)', () => {
   }
 
   async function insertCase(
-    agentId: string,
+    ownerKind: 'agent' | 'skill',
+    ownerId: string,
     name: string,
     inputDiff: string,
-    expectedOutput: { type: 'must_find' | 'must_not_flag'; file: string; start_line: number; end_line: number },
+    expectedOutput: ExpectedFinding[],
   ) {
     const [row] = await pg.handle.db
       .insert(t.evalCases)
       .values({
         workspaceId,
-        ownerKind: 'agent',
-        ownerId: agentId,
+        ownerKind,
+        ownerId,
         name,
         inputDiff,
         inputMeta: {},
@@ -154,32 +201,12 @@ d('SPEC-03 eval-runs (Testcontainers pg)', () => {
     });
     const agent = await createAgent(app, 'Run Agent 1');
 
-    await insertCase(agent.id, 'case-must-find', DIFF, {
-      type: 'must_find',
-      file: 'src/config.ts',
-      start_line: 11,
-      end_line: 11,
-    });
-    await insertCase(agent.id, 'case-must-not-flag', DIFF, {
-      type: 'must_not_flag',
-      file: 'src/config.ts',
-      start_line: 50,
-      end_line: 52,
-    });
+    await insertCase('agent', agent.id, 'case-must-find', DIFF, [{ file: 'src/config.ts', start_line: 11, end_line: 11 }]);
+    await insertCase('agent', agent.id, 'case-expect-zero', DIFF, []);
     // EC-7: an unparseable frozen diff → errored trace, not a thrown 500.
-    await insertCase(agent.id, 'case-malformed-diff', '', {
-      type: 'must_find',
-      file: 'src/config.ts',
-      start_line: 11,
-      end_line: 11,
-    });
+    await insertCase('agent', agent.id, 'case-malformed-diff', '', [{ file: 'src/config.ts', start_line: 11, end_line: 11 }]);
     // EC-8: this case's task text matches the LLM stub's failure marker.
-    await insertCase(agent.id, 'boom-case', DIFF, {
-      type: 'must_find',
-      file: 'src/config.ts',
-      start_line: 11,
-      end_line: 11,
-    });
+    await insertCase('agent', agent.id, 'boom-case', DIFF, [{ file: 'src/config.ts', start_line: 11, end_line: 11 }]);
 
     const res = await app.inject({ method: 'POST', url: `/agents/${agent.id}/eval-runs` });
     expect(res.statusCode).toBe(200);
@@ -188,11 +215,12 @@ d('SPEC-03 eval-runs (Testcontainers pg)', () => {
     // 2 cases errored (malformed diff + LLM failure); excluded from totals/denominators (AC-17a).
     expect(run.traces_errored).toBe(2);
     expect(run.traces_total).toBe(2);
-    expect(run.traces_passed).toBe(2);
-    // Both surviving cases pass: the must_find case is matched, the
-    // must_not_flag case's region is never hit by the fixture finding.
+    expect(run.traces_passed).toBe(1);
+    // The must-find case is matched (pass); the expect-zero case's own fixture
+    // finding lands on it too (the LLM stub returns the SAME finding for every
+    // case) → it's a false positive there, so that case FAILS.
     expect(run.recall).toBe(1);
-    expect(run.precision).toBe(1);
+    expect(run.precision).toBe(0.5); // TP=1 (must-find case), FP=1 (expect-zero case)
     expect(run.citation_accuracy).toBe(1);
     // AC-18: summed cost — only the 2 successful cases billed (0.001 each);
     // errored cases cost 0, not null (never a live model call was billed).
@@ -205,7 +233,7 @@ d('SPEC-03 eval-runs (Testcontainers pg)', () => {
     expect(history).toHaveLength(4);
     const byName = new Map(history.map((r: { case_name: string; status: string }) => [r.case_name, r.status]));
     expect(byName.get('case-must-find')).toBe('pass');
-    expect(byName.get('case-must-not-flag')).toBe('pass');
+    expect(byName.get('case-expect-zero')).toBe('fail');
     expect(byName.get('case-malformed-diff')).toBe('errored');
     expect(byName.get('boom-case')).toBe('errored');
 
@@ -219,12 +247,7 @@ d('SPEC-03 eval-runs (Testcontainers pg)', () => {
       overrides: { llm: { openai: new MockLLMProvider('openai', { structured: REVIEW_FIXTURE }) } },
     });
     const agent = await createAgent(app, 'Run Agent 2');
-    await insertCase(agent.id, 'compare-case', DIFF, {
-      type: 'must_find',
-      file: 'src/config.ts',
-      start_line: 11,
-      end_line: 11,
-    });
+    await insertCase('agent', agent.id, 'compare-case', DIFF, [{ file: 'src/config.ts', start_line: 11, end_line: 11 }]);
 
     const runA = (await app.inject({ method: 'POST', url: `/agents/${agent.id}/eval-runs` })).json();
     expect(runA.agent_version_id).toBe('1');
@@ -279,6 +302,66 @@ d('SPEC-03 eval-runs (Testcontainers pg)', () => {
     expect(run.citation_accuracy).toBe(1);
     expect(run.cost_usd).toBeNull(); // EC-12: no billable call at all → null, not 0
     expect(llm.calls).toHaveLength(0); // no live PR data read, no model call (AC-6/AC-8)
+
+    await app.close();
+  });
+
+  it('AC-29/30: a single-case run executes only that case, persists one row, and does not touch the rest of the set', async () => {
+    const llm = new MockLLMProvider('openai', { structured: REVIEW_FIXTURE });
+    const app = await buildApp({ config: config(), db: pg.handle.db, overrides: { llm: { openai: llm } } });
+    const agent = await createAgent(app, 'Single Run Agent');
+
+    const target = await insertCase('agent', agent.id, 'target-case', DIFF, [
+      { file: 'src/config.ts', start_line: 11, end_line: 11 },
+    ]);
+    await insertCase('agent', agent.id, 'other-case', DIFF, [{ file: 'src/other.ts', start_line: 1, end_line: 1 }]);
+
+    const res = await app.inject({ method: 'POST', url: `/agents/${agent.id}/eval-cases/${target.id}/eval-run` });
+    expect(res.statusCode).toBe(200);
+    const result = res.json();
+    expect(result.case_id).toBe(target.id);
+    expect(result.result.traces_total).toBe(1);
+    expect(result.result.traces_passed).toBe(1);
+    expect(llm.calls).toHaveLength(1); // only the target case ran, not the whole set
+
+    const history = (await app.inject({ method: 'GET', url: `/agents/${agent.id}/eval-runs` })).json();
+    expect(history).toHaveLength(1);
+    expect(history[0].case_id).toBe(target.id);
+    expect(history[0].batch_id).toBeNull(); // not part of a whole-set batch
+
+    await app.close();
+  });
+
+  it('AC-31/32/EC-16: a skill-owned run executes with the skill applied, resolves its own model, and its batch has a null agent_id', async () => {
+    const llm = new RecordingLLM(NO_FINDINGS_FIXTURE);
+    const app = await buildApp({ config: config(), db: pg.handle.db, overrides: { llm: { openrouter: llm } } });
+    const skillRes = await app.inject({
+      method: 'POST',
+      url: '/skills',
+      // Empty-ish body — EC-16: a skill with minimal context still completes.
+      payload: { name: 'Bare Skill', type: 'custom', body: 'Look for obvious bugs.' },
+    });
+    const skill = skillRes.json() as { id: string; version: number };
+
+    await insertCase('skill', skill.id, 'skill-case', DIFF, []);
+
+    const res = await app.inject({ method: 'POST', url: `/skills/${skill.id}/eval-runs` });
+    expect(res.statusCode).toBe(200);
+    const run = res.json();
+    expect(run.traces_total).toBe(1);
+    expect(run.traces_passed).toBe(1); // expect-zero case, agent produced nothing → passes
+    expect(llm.calls).toHaveLength(1); // resolved via resolveFeatureModel, not an agent
+
+    // The prompt sent to the LLM includes the skill's own body (AC-32).
+    const promptText = llm.calls[0]!.messages.map((m) => m.content).join('\n');
+    expect(promptText).toContain('Look for obvious bugs.');
+
+    // The whole point of A2's owner-generalization: a skill batch's agent_id
+    // MUST be null, never the skill's own id.
+    const batches = await pg.handle.db.select().from(t.evalRunBatches);
+    const skillBatch = batches.find((b) => b.ownerKind === 'skill' && b.ownerId === skill.id);
+    expect(skillBatch).toBeDefined();
+    expect(skillBatch!.agentId).toBeNull();
 
     await app.close();
   });
