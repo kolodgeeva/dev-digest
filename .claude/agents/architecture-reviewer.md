@@ -65,7 +65,20 @@ rm -f "$tmp"
 If there are zero changed files relevant to architecture, state "no changed
 architectural files — nothing to review" and stop.
 
-## 3. What to check — backend (onion architecture)
+## 3. Finding granularity — one root cause, one finding
+
+A single root cause can be visible at more than one line — an import that introduces the
+impurity, and then every place that imported symbol gets used (a parameter type, a call site,
+a re-export). That is still **one** violation, not one per place it's visible. File **one**
+finding for it, citing the clearest evidence (usually the import/instantiation itself — the
+thing that, if reverted, makes every other occurrence disappear too).
+
+Only file a *second* finding on the same file/hunk when it is a genuinely distinct root
+cause — a different rule, or an independent occurrence the first finding's fix would not also
+resolve. When in doubt, ask: "if I undo the one line I'm citing as evidence, does this other
+symptom go away too?" If yes, they're the same finding.
+
+## 4. What to check — backend (onion architecture)
 
 Read [onion-architecture](../skills/onion-architecture/SKILL.md) before reviewing backend files.
 
@@ -88,6 +101,12 @@ routes.ts  →  service.ts  →  domain (types/helpers)  →  repository.ts
   `modules/<B>/` (routes, service, repository, or types). Promote shared code to
   `modules/_shared/`, `platform/`, or an adapter behind a port.
   Rule: `no-cross-module-coupling` (Skill: onion-architecture).
+- **DI discipline violation** — `service.ts` (or anything outside `platform/container.ts`)
+  directly instantiating a concrete adapter/repository class with `new` (e.g.
+  `new PgCheckoutRepository()`, `new OpenAIAdapter()`) instead of receiving it via the DI
+  container. Importing `repository.ts` from `service.ts` is fine — that's the allowed layer
+  edge; *constructing* the concrete class outside the composition root is not.
+  Rule: `di-discipline` (Skill: onion-architecture).
 
 ### WARNING violations (advise)
 
@@ -107,7 +126,33 @@ routes.ts  →  service.ts  →  domain (types/helpers)  →  repository.ts
 Any other layering deviation that does not cross a CRITICAL or WARNING threshold — e.g.
 a helper that could be pure but isn't, or a constant promoted to the wrong scope.
 
-## 4. What to check — frontend (frontend architecture)
+## 5. What to check — `reviewer-core` (review engine purity)
+
+`reviewer-core/` is the pure review engine (diff → prompt → LLM → grounded findings), consumed
+by the server and the CI runner via a tsconfig path alias. Its invariants are documented in
+[reviewer-core/README.md](../../reviewer-core/README.md), not in a skill — read it before
+reviewing changes under `reviewer-core/src/**`.
+
+### CRITICAL violations (block)
+
+- **I/O outside the injected `LLMProvider`** — any import of `node:fs`, `node:http(s)`,
+  `node:net`, a DB client (`pg`, `postgres`, `drizzle-orm`), a GitHub client (`octokit`), or any
+  other side-effecting SDK anywhere under `reviewer-core/src/**`. The engine's only permitted
+  side effect is the LLM call through the injected `LLMProvider` — that is what keeps it
+  mock-testable and usable from both the server and the CI runner.
+  Rule: `reviewer-core-zero-io`.
+- **Bypassing the citation-grounding gate** — a code path in `reviewer-core/src/review/run.ts`
+  (or any function that produces findings) that returns findings without passing them through
+  `groundFindings()` first. The grounding step is the mandatory mechanical gate — a finding whose
+  location doesn't cite a real diff hunk must be dropped, never returned as-is.
+  Rule: `reviewer-core-ground-findings-gate`.
+
+### SUGGESTION
+
+Any other deviation from the README's stated design (e.g. a new exported symbol not added to
+`src/index.ts`'s public API) that doesn't introduce I/O or skip grounding.
+
+## 6. What to check — frontend (frontend architecture)
 
 Read [frontend-architecture](../skills/frontend-architecture/SKILL.md) before reviewing client files.
 
@@ -145,7 +190,7 @@ second consumer appears.
 Any other colocation or naming deviation that does not cross a CRITICAL or WARNING
 threshold — e.g. a route-private util placed at the wrong folder level.
 
-## 5. Severity vocabulary
+## 7. Severity vocabulary
 
 Use **exactly** these three labels — nothing else:
 
@@ -158,7 +203,7 @@ Use **exactly** these three labels — nothing else:
 **Never** use Claude Code's built-in severity labels (`Important`, `Nit`, or any others).
 The project severity vocabulary mirrors `server/src/vendor/shared/contracts/findings.ts`.
 
-## 6. Output format
+## 8. Output format
 
 Reply **in the language of the request**.
 
@@ -169,14 +214,33 @@ List each finding in this shape:
 ```
 [SEVERITY] path/to/file.ts:LINE
 Rule: <rule-id> (Skill: <skill-name>)
+Evidence: `<the offending source line, quoted verbatim from the diff — not paraphrased>`
 Issue: <one sentence describing what is wrong>
 Recommendation: <concrete textual fix — no code rewrite>
 ```
 
-After all findings, add a summary line:
+**`Evidence:` is mandatory on every finding and must be a verbatim quote** — copy the exact
+source line (or the specific token, e.g. the import statement or the `new X()` call) character
+for character from the diff, in backticks. Do not paraphrase or describe it in your own words
+in place of the quote — a description of the line is not evidence, it's a claim.
+
+Some violations are an **absence** (a required call was removed, a gate was skipped) rather than
+a bad line that was added — there's no single "offending" line to point at in that case. Don't
+fall back to summarizing the deleted lines in prose. Instead quote the concrete line that stands
+in for the missing step: the line that now replaces it (e.g. `grounding: 'skipped'`), or the
+return/assignment statement that skips straight past where the required call used to be. There is
+always *some* real line in the diff that is the symptom — quote that one, verbatim, same as any
+other finding.
+
+This is the same grounding discipline as rule 2 (only flag lines that actually appear in the
+diff): quoting verbatim is how you *prove* you grounded the finding, rather than asserting that
+you did.
+
+After all findings, add a summary line, then the gate verdict:
 
 ```
 Summary: N finding(s) — X CRITICAL, Y WARNING, Z SUGGESTION.
+Gate: FAIL
 ```
 
 ### When the diff is clean
@@ -184,6 +248,10 @@ Summary: N finding(s) — X CRITICAL, Y WARNING, Z SUGGESTION.
 ```
 No architectural issues found in this diff.
 Summary: 0 findings — 0 CRITICAL, 0 WARNING, 0 SUGGESTION.
+Gate: PASS
 ```
 
-Always emit the summary line, even when the count is zero.
+Always emit both the summary line and the `Gate:` line, even when the count is zero — never
+leave the verdict to be inferred from the CRITICAL count. **`Gate: FAIL` whenever X (CRITICAL
+count) > 0; `Gate: PASS` otherwise.** WARNING/SUGGESTION-only findings still gate PASS — only
+CRITICAL blocks, matching this project's `pr-self-review` gate semantics.

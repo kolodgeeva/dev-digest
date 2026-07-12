@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { Verdict, Finding } from './findings.js';
-import { EvalRun, EvalOwnerKind, Conformance, Provider, CiFailOn } from './knowledge.js';
+import { EvalRun, EvalOwnerKind, Conformance, Provider, CiFailOn, Agent } from './knowledge.js';
 
 /**
  * A4 — Eval / CI / Compose / Conformance API contracts (L06).
@@ -29,14 +29,47 @@ export const EvalCaseInput = z.object({
 });
 export type EvalCaseInput = z.infer<typeof EvalCaseInput>;
 
-/** A persisted eval run row (one execution of a case), returned by the API. */
+/**
+ * Curation subset for PUT /…/eval-cases/:caseId (SPEC-03 Contracts §6, AC-25/26). Deliberately
+ * EXCLUDES the frozen input fields (input_diff/input_files/input_meta) so AC-26 holds at the type
+ * level — an edit can never re-freeze a different input under the same case id.
+ */
+export const EvalCaseEditInput = z.object({
+  name: z.string().min(1).optional(),
+  expected_output: z.unknown().optional(),
+  notes: z.string().nullish(),
+});
+export type EvalCaseEditInput = z.infer<typeof EvalCaseEditInput>;
+
+/**
+ * Create-a-case-from-a-finding request (SPEC-03 Contracts §2) —
+ * `POST /agents/:id/eval-cases`. The owning agent is the `:id` PATH param, not
+ * derived from the finding's review (which can have a null `agent_id`, e.g.
+ * the seed's sample review) — the finding only supplies file:line + the
+ * frozen diff fragment + the accept/dismiss-derived expectation.
+ */
+export const EvalCaseFromFindingInput = z.object({
+  finding_id: z.string(),
+});
+export type EvalCaseFromFindingInput = z.infer<typeof EvalCaseFromFindingInput>;
+
+/**
+ * A persisted eval run row (one case's result within a batch), returned by the
+ * API. `status` (SPEC-03 AC-17a) replaces a plain `pass` boolean so an errored
+ * case (parse/LLM failure) is distinguishable from a genuine fail.
+ */
 export const EvalRunRecord = z.object({
   id: z.string(),
   case_id: z.string(),
   case_name: z.string().nullish(),
+  // The whole-set "Run" (eval_run_batches row) this per-case row belongs to —
+  // lets the Evals tab group this flat, chronological list into distinct runs
+  // and pick two `batch_id`s to feed `GET .../eval-runs/compare?a=&b=` (AC-20).
+  // `.nullish()` (not `.nullable()`) — see server/INSIGHTS.md's nullable-field trap.
+  batch_id: z.string().nullish(),
   ran_at: z.string(),
   actual_output: z.unknown(),
-  pass: z.boolean().nullable(),
+  status: z.enum(['pass', 'fail', 'errored']).nullable(),
   recall: z.number().nullable(),
   precision: z.number().nullable(),
   citation_accuracy: z.number().nullable(),
@@ -44,6 +77,22 @@ export const EvalRunRecord = z.object({
   cost_usd: z.number().nullable(),
 });
 export type EvalRunRecord = z.infer<typeof EvalRunRecord>;
+
+/**
+ * Two-run side-by-side comparison (SPEC-03 Contracts §4, AC-20) —
+ * `GET /agents/:id/eval-runs/compare?a=&b=`. `a`/`b` are the two batch
+ * aggregates (labelled by `agent_version_id`); `delta` = b − a per metric.
+ */
+export const EvalRunCompare = z.object({
+  a: EvalRun,
+  b: EvalRun,
+  delta: z.object({
+    recall: z.number(),
+    precision: z.number(),
+    citation_accuracy: z.number(),
+  }),
+});
+export type EvalRunCompare = z.infer<typeof EvalRunCompare>;
 
 /** Result of running a single case: the metrics (EvalRun) + the persisted row id. */
 export const EvalRunResult = z.object({
@@ -87,6 +136,35 @@ export const EvalDashboard = z.object({
   alert: z.string().nullable(),
 });
 export type EvalDashboard = z.infer<typeof EvalDashboard>;
+
+/**
+ * Cross-agent dashboard summary for the workspace-level `/eval` route (SPEC-03
+ * Contracts §6, AC-36/AC-38) — distinct from the per-owner `EvalDashboard` used
+ * by `/eval/[agentId]`. NOT part of the original scaffolding (a genuine gap the
+ * 2026-07-11 revision introduces); each `recent_runs` row is `EvalRunRecord`
+ * extended with `owner_kind`/`owner_id` so the "Recent eval runs · all agents"
+ * table can link a row to its agent's detail page (US-15) — the base
+ * `EvalRunRecord` (used by the per-agent history/dashboard) is left untouched.
+ */
+export const EvalDashboardAgentSummary = z.object({
+  agent: Agent,
+  current: z.object({
+    recall: z.number(),
+    precision: z.number(),
+    citation_accuracy: z.number(),
+    traces_passed: z.number().int(),
+    traces_total: z.number().int(),
+    cost_usd: z.number().nullable(),
+  }),
+  trend: z.array(EvalTrendPoint),
+});
+export type EvalDashboardAgentSummary = z.infer<typeof EvalDashboardAgentSummary>;
+
+export const EvalDashboardSummary = z.object({
+  agents: z.array(EvalDashboardAgentSummary),
+  recent_runs: z.array(EvalRunRecord.extend({ owner_kind: EvalOwnerKind, owner_id: z.string() })),
+});
+export type EvalDashboardSummary = z.infer<typeof EvalDashboardSummary>;
 
 // ===========================================================================
 // Compose Review

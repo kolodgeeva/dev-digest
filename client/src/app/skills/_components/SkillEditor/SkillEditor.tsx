@@ -11,6 +11,7 @@ import { Tabs, FormField, TextInput, Textarea, SelectInput, Toggle, Button, Badg
 import type { Skill, SkillType } from "@devdigest/shared";
 import { useUpdateSkill } from "@/lib/hooks/skills";
 import { useToast } from "@/lib/toast";
+import { EvalsTab } from "@/components/EvalsTab";
 import { isUntrusted } from "../SkillsView/helpers";
 import { SkillContextSection } from "./_components/SkillContextSection";
 import { SKILL_TYPES } from "./constants";
@@ -40,6 +41,7 @@ export function SkillEditor({ skill, tab, onTab }: { skill: Skill; tab: string; 
   const tabs = [
     { key: "config", label: t("editor.tabs.config"), icon: "Settings" as const },
     { key: "context", label: t("editor.tabs.context"), icon: "FileText" as const },
+    { key: "evals", label: t("editor.tabs.evals"), icon: "FlaskConical" as const },
     { key: "preview", label: t("editor.tabs.preview"), icon: "Eye" as const },
   ];
   const typeOptions = SKILL_TYPES.map((v) => ({ value: v, label: t(`listItem.type.${v}`) }));
@@ -78,6 +80,10 @@ export function SkillEditor({ skill, tab, onTab }: { skill: Skill; tab: string; 
         ) : tab === "context" ? (
           <div style={s.form}>
             <SkillContextSection skillId={skill.id} />
+          </div>
+        ) : tab === "evals" ? (
+          <div style={s.form}>
+            <EvalsTab owner={{ kind: "skill", id: skill.id }} ownerLabel={skill.name} />
           </div>
         ) : (
           <div style={s.form}>

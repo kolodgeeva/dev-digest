@@ -3,7 +3,8 @@
   "private": true,
   "description": "Root scripts only — DevDigest is NOT a pnpm workspace; each package has its own package.json + lockfile.",
   "scripts": {
-    "verify:l03": "pnpm -C server typecheck && pnpm -C server exec vitest run smart-diff && pnpm -C client typecheck && pnpm -C client exec vitest run SmartDiffViewer"
+    "verify:l03": "pnpm -C server typecheck && pnpm -C server exec vitest run smart-diff && pnpm -C client typecheck && pnpm -C client exec vitest run SmartDiffViewer",
+    "verify:l06": "pnpm -C server typecheck && pnpm -C server exec vitest run --exclude '**/*.it.test.ts' src/modules/eval && pnpm -C server exec vitest run test/eval && pnpm -C client typecheck && pnpm -C client exec vitest run FindingCard EvalsTab EvalCaseModal app/eval"
   },
   "packageManager": "pnpm@9.12.3+sha512.cce0f9de9c5a7c95bef944169cc5dfe8741abfb145078c0d508b868056848a87c81e626246cb60967cbd7fd29a6c062ef73ff840d96b3c86c40ac92cf4a813ee"
 }

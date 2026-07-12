@@ -1,0 +1,37 @@
+# Runs the workflow-eval tier — the live-harness suite that asserts CLAUDE.md "Read when"
+# routing, subagent dispatch, and skill activation actually behave as documented
+# (evals/workflow/review-workflow.cases.ts) — whenever the harness itself changes.
+#
+# NOTE: every `CLAUDE.md` in this repo (root and per-package) is a symlink to that package's
+# `AGENTS.md` — `git diff`/GitHub's own `paths:` filter both report the change as `AGENTS.md`,
+# never the literal string `CLAUDE.md`. `CLAUDE.md` is kept in the paths list below for
+# documentation/parity with the other packages' symlink targets, but `**/AGENTS.md` is the
+# pattern that actually fires on a real edit. See root INSIGHTS.md (2026-07-11 correction).
+name: eval workflow
+
+on:
+  pull_request:
+    paths:
+      - 'CLAUDE.md'
+      - '**/AGENTS.md'
+      - '.claude/**'
+      - 'evals/workflow/**'
+      - 'evals/src/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eval-workflow-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  workflow-evals:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/eval-tier
+        with:
+          vitest-args: workflow/
+          eval-model: google/gemini-2.5-flash
+          openrouter-api-key: ${{ secrets.OPENROUTER_API_KEY }}

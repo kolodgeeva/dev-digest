@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ContextAttachment } from './context.js';
+import { Severity, FindingCategory } from './findings.js';
 
 /**
  * Conformance, Onboarding, Eval, Memory, Conventions, Skills,
@@ -65,8 +66,56 @@ export const EvalRun = z.object({
   duration_ms: z.number().int(),
   cost_usd: z.number().nullable(),
   per_trace: z.array(EvalPerTrace),
+  // Cases whose frozen diff failed to parse or whose agent LLM call errored
+  // during this run (SPEC-03 AC-17a) — excluded from traces_passed/
+  // traces_total and from the recall/precision/citation_accuracy denominators.
+  // `.nullish()` (NOT `.nullable()`) so existing fixtures that omit this new
+  // field keep parsing (server/INSIGHTS.md gotcha: `.nullable()` makes the key
+  // required).
+  traces_errored: z.number().int().nullish(),
+  // The agent config version (`agents.version`, an integer) that produced this
+  // run, rendered as text for compare-view display/labelling (AC-20, EC-11).
+  agent_version_id: z.string().nullish(),
 });
 export type EvalRun = z.infer<typeof EvalRun>;
+
+/**
+ * The expectation an eval case is held to, derived from the origin finding's
+ * accept/dismiss decision (SPEC-03 Contracts §1): accepted → `must_find`,
+ * dismissed → `must_not_flag`. Stored at `eval_cases.expected_output` (jsonb).
+ */
+export const EvalExpectation = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('must_find'),
+    file: z.string(),
+    start_line: z.number().int(),
+    end_line: z.number().int(),
+  }),
+  z.object({
+    type: z.literal('must_not_flag'),
+    file: z.string(),
+    start_line: z.number().int(),
+    end_line: z.number().int(),
+  }),
+]);
+export type EvalExpectation = z.infer<typeof EvalExpectation>;
+
+// ExpectedFinding — the canonical expected_output entry (SPEC-03 Contracts §1, DECIDED 2026-07-11).
+// Only file + start_line are load-bearing for match() (AC-11); severity/category/title are
+// authoring/display only. expected_output is an ExpectedFinding[]: [] = "expect ZERO findings",
+// [e1,e2,…] = the case passes iff EVERY entry is matched by >=1 produced finding.
+// Supersedes the old single-region `EvalExpectation` union above (kept exported — the read-time
+// normalize shim in `eval/helpers.ts` still references its runtime shape for legacy rows; NOT
+// deleted, EC-14).
+export const ExpectedFinding = z.object({
+  file: z.string(),
+  start_line: z.number().int(),
+  end_line: z.number().int().nullish(), // defaults to start_line in match()
+  severity: Severity.nullish(), // reuse the existing Severity enum
+  category: FindingCategory.nullish(), // reuse the existing FindingCategory enum
+  title: z.string().nullish(),
+});
+export type ExpectedFinding = z.infer<typeof ExpectedFinding>;
 
 export const EvalOwnerKind = z.enum(['skill', 'agent']);
 export type EvalOwnerKind = z.infer<typeof EvalOwnerKind>;

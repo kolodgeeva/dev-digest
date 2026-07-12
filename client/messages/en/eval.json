@@ -1,14 +1,20 @@
 {
   "dashboard": {
     "defaultTitle": "Eval Dashboard",
+    "subtitle": "Regression harness across all reviewer agents · pick an agent to see its runs",
+    "detailSubtitle": "Regression harness · {runs, plural, one {# run} other {# runs}} on the {cases, plural, one {#-trace} other {#-trace}} gold set",
     "loading": "Loading eval metrics…",
     "casesSummary": "{count, plural, one {# eval case} other {# eval cases}} · gold set · {runs, plural, one {# run} other {# runs}}",
     "configure": "Configure eval cases →",
     "runEval": "Run eval ({count})",
+    "runAllAgents": "Run all agents",
     "running": "Running…",
     "metricTrend": "Metric trend",
     "recentRuns": "Recent runs",
+    "recentRunsAllAgents": "Recent eval runs · all agents",
     "noRuns": "No runs yet. Create an eval case and run it.",
+    "backToAllAgents": "← All agents",
+    "agentsHeading": "Agents",
     "metrics": {
       "recall": "RECALL",
       "precision": "PRECISION",
@@ -20,7 +26,10 @@
       "citation": "Citation"
     },
     "table": {
+      "agent": "Agent",
+      "case": "Case",
       "ranAt": "Ran at",
+      "version": "Version",
       "recall": "Recall",
       "precision": "Precision",
       "citation": "Citation",
@@ -28,13 +37,27 @@
       "cost": "Cost"
     },
     "pass": "pass",
-    "fail": "fail"
+    "fail": "fail",
+    "selectedCount": "{count, plural, one {# selected} other {# selected}}",
+    "compare": "Compare",
+    "compareTitle": "Compare runs · {a} → {b}",
+    "compareSubtitle": "Per-metric deltas and cost on the shared gold set",
+    "compareMetrics": {
+      "recall": "RECALL",
+      "precision": "PRECISION",
+      "citation": "CITATION",
+      "cost": "COST"
+    },
+    "close": "Close"
   },
   "caseEditor": {
     "newCase": "New eval case",
     "caseTitle": "Eval case · {name}",
+    "subtitle": "{owner} · simulate a PR and assert the expected output",
     "runCase": "Run case",
     "running": "Running…",
+    "runOnSave": "Run on save",
+    "cancel": "Cancel",
     "save": "Save",
     "saving": "Saving…",
     "nameLabel": "Name",
@@ -42,15 +65,19 @@
     "inputLabel": "Input",
     "tabs": {
       "diff": "Diff",
+      "files": "Files",
       "prMeta": "PR meta"
     },
     "diffPlaceholder": "--- a/src/config.ts\n+++ b/src/config.ts\n@@ -10,6 +10,7 @@\n+  stripeKey: \"sk_live_...\"",
+    "diffFromFindingHint": "Captured automatically from this finding's diff on save.",
+    "filesPlaceholder": "[\"src/config.ts\"]",
     "titleLabel": "Title",
     "titlePlaceholder": "Add Stripe integration",
     "bodyLabel": "Body",
     "bodyPlaceholder": "Wire up payments via Stripe SDK.",
     "preview": "Preview",
     "expectedOutput": "Expected output",
+    "findingSkeleton": "+ Finding skeleton",
     "validJson": "valid JSON",
     "invalidJson": "invalid JSON",
     "lastRunPassed": "Last run passed",
@@ -61,17 +88,27 @@
     "metricsTitle": "Eval metrics",
     "metricsSubtitle": "Recall / Precision / Citation for this agent's eval cases",
     "casesHeading": "Eval cases",
-    "newCase": "New case",
+    "caseCount": "{passing}/{total} passing",
+    "newCase": "New eval case",
+    "runAll": "Run all evals",
+    "viewDashboard": "View full dashboard →",
     "loadingCases": "Loading cases…",
     "emptyCases": "No eval cases yet. Create one to assert this agent's expected findings on a sample diff.",
     "neverRun": "never run",
     "passed": "passed",
     "failed": "failed",
+    "errored": "errored",
+    "mustFind": "must find",
+    "expectedGot": "expected {expected, plural, one {# finding} other {# findings}}, got {actual}",
+    "deleteConfirm": "Delete eval case \"{name}\"? Its run history goes with it. This cannot be undone.",
     "recallSuffix": " · recall {recall}%",
     "run": "Run",
     "running": "Running…",
     "edit": "Edit",
-    "delete": "Delete"
+    "delete": "Delete",
+    "metrics": {
+      "tracesPassed": "TRACES PASSED"
+    }
   },
   "page": {
     "crumbSkillsLab": "Skills Lab",

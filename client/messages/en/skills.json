@@ -36,6 +36,7 @@
     "tabs": {
       "config": "Config",
       "context": "Context",
+      "evals": "Evals",
       "preview": "Preview"
     },
     "name": "Name",

@@ -7,6 +7,9 @@ import messages from "../../../../../../../../messages/en/prReview.json";
 vi.mock("../../../../../../../lib/hooks/reviews", () => ({
   useFindingAction: () => ({ mutate: vi.fn(), isPending: false }),
 }));
+vi.mock("../../../../../../../lib/hooks/eval", () => ({
+  useCreateEvalCase: () => ({ mutate: vi.fn(), isPending: false, variables: undefined }),
+}));
 
 import { FindingsPanel } from "./FindingsPanel";
 

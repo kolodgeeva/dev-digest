@@ -131,6 +131,14 @@ If a "util/helper" performs I/O, it isn't domain — it's an adapter or reposito
   schema (`fastify-type-provider-zod`). Declare the schema; let the provider reject with 422.
 - **Domain reaching out** — `helpers/constants/types` importing Fastify/Drizzle/adapters. → `domain-stays-pure` (error).
 - **Cross-module coupling** — importing a sibling's `routes/service/repository`. → `no-cross-module-coupling` (error).
+- **DI discipline violation** — `service.ts` (or anywhere outside `platform/container.ts`)
+  directly instantiating a concrete adapter/repository class (`new PgCheckoutRepository()`,
+  `new OpenAIAdapter()`, …) instead of receiving it via the DI container. Importing
+  `repository.ts` from `service.ts` is fine (that's the allowed layer edge); *constructing* the
+  concrete class outside the composition root is not — it defeats mockability and hides the real
+  dependency graph. → `di-discipline` (error). **Not caught by dependency-cruiser** — it's an
+  import-graph tool and this is a call-site (`new X()`) pattern, not an import; this one is
+  caught only by the `architecture-reviewer` agent's read of the actual code.
 
 ## Enforcement (this is forced, not just advice)
 

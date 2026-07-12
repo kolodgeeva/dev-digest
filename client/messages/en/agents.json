@@ -114,5 +114,33 @@
   },
   "mount": {
     "body": "Mount point for {owner}. The Agent Editor shell + tab routing are wired by A2 — {owner} renders this tab."
+  },
+  "evals": {
+    "title": "Eval set",
+    "caseCount": "{count, plural, one {# case} other {# cases}}",
+    "empty": "No eval cases yet. Accept or dismiss a finding on a PR, then use \"→ eval case\" to add it here.",
+    "expectation": {
+      "must_find": "must find",
+      "must_not_flag": "must not flag"
+    },
+    "run": "Run",
+    "deleteCase": "Delete case",
+    "deleteCaseConfirm": "Delete eval case \"{name}\"? Its run history goes with it. This cannot be undone.",
+    "metrics": {
+      "recall": "Recall",
+      "precision": "Precision",
+      "citation": "Citation accuracy",
+      "passTotal": "Pass / total",
+      "cost": "Cost"
+    },
+    "history": "Run history",
+    "noRuns": "No runs yet — click Run to evaluate this agent against its eval set.",
+    "passTotal": "{passed}/{total} passed",
+    "erroredCount": "{count, plural, one {# errored} other {# errored}}",
+    "compareHint": "Select two runs to compare them side by side.",
+    "compare": "Compare",
+    "compareA": "Run A (v{version})",
+    "compareB": "Run B (v{version})",
+    "compareError": "Could not load the comparison."
   }
 }
