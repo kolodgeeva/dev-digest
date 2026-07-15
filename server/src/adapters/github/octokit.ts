@@ -1,4 +1,5 @@
 import { Octokit } from 'octokit';
+import AdmZip from 'adm-zip';
 import type {
   GitHubClient,
   RepoRef,
@@ -11,6 +12,8 @@ import type {
   OpenPrPayload,
   CommitFilesPayload,
   IssueMeta,
+  WorkflowRunMeta,
+  ListWorkflowRunsOptions,
 } from '@devdigest/shared';
 import { withRetry, withTimeout } from '../../platform/resilience.js';
 
@@ -348,6 +351,18 @@ export class OctokitGitHubClient implements GitHubClient {
     );
   }
 
+  /** Real default branch from GitHub (Export-to-CI, SPEC-04) — see `GitHubClient`
+   *  doc for why this must never be read from a locally-cached value. */
+  async getDefaultBranch(repo: RepoRef): Promise<string> {
+    const res = await withRetry(() =>
+      withTimeout(
+        this.octokit.rest.repos.get({ owner: repo.owner, repo: repo.name }),
+        TIMEOUT,
+      ),
+    );
+    return res.data.default_branch;
+  }
+
   async getIssue(repo: RepoRef, n: number): Promise<IssueMeta> {
     const res = await withRetry(() =>
       withTimeout(
@@ -368,5 +383,86 @@ export class OctokitGitHubClient implements GitHubClient {
       withTimeout(this.octokit.rest.users.getAuthenticated(), TIMEOUT),
     );
     return res.data.login;
+  }
+
+  /**
+   * List completed `pull_request` workflow runs (Export-to-CI ingest,
+   * AC-30a) — called ONLY from an explicit user "Refresh" action, never a
+   * background poller. `pull_requests` on the run payload is only populated
+   * for same-repo (non-fork) runs; `prNumber` is null otherwise (the caller
+   * falls back to the ingested artifact's own `pr_number`).
+   */
+  async listWorkflowRuns(
+    repo: RepoRef,
+    opts: ListWorkflowRunsOptions = {},
+  ): Promise<WorkflowRunMeta[]> {
+    return withRetry(() =>
+      withTimeout(
+        (async () => {
+          const res = await this.octokit.rest.actions.listWorkflowRunsForRepo({
+            owner: repo.owner,
+            repo: repo.name,
+            event: opts.event ?? 'pull_request',
+            status: (opts.status ?? 'completed') as 'completed',
+            per_page: 50,
+          });
+          return res.data.workflow_runs.map((run) => ({
+            runId: run.id,
+            prNumber: run.pull_requests?.[0]?.number ?? null,
+            htmlUrl: run.html_url,
+            headSha: run.head_sha,
+            conclusion: run.conclusion ?? null,
+            createdAt: run.created_at,
+            updatedAt: run.updated_at,
+          }));
+        })(),
+        TIMEOUT,
+      ),
+    );
+  }
+
+  /**
+   * Download and return the text contents of the run's `artifactName`
+   * artifact (e.g. `devdigest-result`, the GitHub ARTIFACT name set by
+   * `actions/upload-artifact`'s `name:` — not the file inside it), or null
+   * if no such artifact exists on that run (e.g. the AC-14a guard skipped the
+   * runner step, so nothing was ever uploaded).
+   */
+  async downloadRunArtifact(
+    repo: RepoRef,
+    runId: number,
+    artifactName: string,
+  ): Promise<string | null> {
+    return withRetry(() =>
+      withTimeout(
+        (async () => {
+          const list = await this.octokit.rest.actions.listWorkflowRunArtifacts({
+            owner: repo.owner,
+            repo: repo.name,
+            run_id: runId,
+            per_page: 50,
+          });
+          const artifact = list.data.artifacts.find((a) => a.name === artifactName);
+          if (!artifact || artifact.expired) return null;
+
+          const download = await this.octokit.rest.actions.downloadArtifact({
+            owner: repo.owner,
+            repo: repo.name,
+            artifact_id: artifact.id,
+            archive_format: 'zip',
+          });
+          // GitHub artifacts are always delivered as a zip. We only ever
+          // upload ONE file into this artifact (`devdigest-result.json`), so
+          // read whatever the single entry is rather than matching its
+          // in-zip filename against the artifact name (they're different
+          // strings — the artifact name vs. the file `upload-artifact`
+          // zipped).
+          const zip = new AdmZip(Buffer.from(download.data as unknown as ArrayBuffer));
+          const entry = zip.getEntries()[0];
+          return entry ? entry.getData().toString('utf8') : null;
+        })(),
+        TIMEOUT,
+      ),
+    );
   }
 }
