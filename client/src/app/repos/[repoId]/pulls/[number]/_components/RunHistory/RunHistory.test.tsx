@@ -11,6 +11,10 @@ import type { RunSummary, FindingRecord } from "@devdigest/shared";
 import messages from "../../../../../../../../messages/en/prReview.json";
 import { RunHistory } from "./RunHistory";
 
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+}));
+
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
@@ -34,6 +38,7 @@ function run(o: Partial<RunSummary>): RunSummary {
     score: null,
     blockers: null,
     cost_usd: 0.0013,
+    multi_agent_run_id: null,
     ...o,
   };
 }

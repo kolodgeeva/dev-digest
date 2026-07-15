@@ -2,8 +2,9 @@
  * Pure helpers for the review service (side-effect free; operate purely on
  * their arguments — no DB / network / `this`).
  */
-import type { Finding } from '@devdigest/shared';
+import type { Finding, MultiAgentMember, RunStatus } from '@devdigest/shared';
 import type { FindingRow, PullRow, ReviewRow } from './repository.js';
+import type { MultiAgentMemberRow, MultiAgentRunRow } from './repository/multi.repo.js';
 
 // reduceReviews + sliceDiff live in @devdigest/reviewer-core (pure engine logic
 // shared with the CI runner); re-exported here for backward-compatible imports.
@@ -13,6 +14,7 @@ export interface ReviewDtoFinding extends Finding {
   review_id: string;
   accepted_at: string | null;
   dismissed_at: string | null;
+  reply: string | null;
 }
 
 export interface ReviewDto {
@@ -49,6 +51,7 @@ export function findingRowToDto(row: FindingRow): ReviewDtoFinding {
     review_id: row.reviewId,
     accepted_at: row.acceptedAt?.toISOString() ?? null,
     dismissed_at: row.dismissedAt?.toISOString() ?? null,
+    reply: row.reply ?? null,
   };
 }
 
@@ -103,6 +106,57 @@ export function reviewToDto(
     model: review.model,
     created_at: review.createdAt.toISOString(),
     findings: findings.map(findingRowToDto),
+  };
+}
+
+/**
+ * Multi-agent run DTOs (SPEC-04). `agent_id` falls back to the run id when
+ * the producing agent has since been deleted (`agent_runs.agent_id` is
+ * `set null` on delete) so the field stays a non-empty, stable string.
+ */
+export function toMultiAgentMemberDto(row: MultiAgentMemberRow): MultiAgentMember {
+  return {
+    run_id: row.runId,
+    agent_id: row.agentId ?? row.runId,
+    agent_name: row.agentName ?? 'Unknown agent',
+    status: (row.status as RunStatus) ?? 'running',
+    score: row.score,
+    duration_ms: row.durationMs,
+    cost_usd: row.costUsd,
+  };
+}
+
+/**
+ * "3 of 4 completed, 1 cancelled" — `completed` counts done+failed members
+ * (a failed run still finished); the cancelled count is appended only when
+ * ≥1 member was cancelled (AC-32).
+ */
+export function buildCompletionLabel(members: { status: string | null }[]): string {
+  const total = members.length;
+  const completed = members.filter((m) => m.status === 'done' || m.status === 'failed').length;
+  const cancelled = members.filter((m) => m.status === 'cancelled').length;
+  const base = `${completed} of ${total} completed`;
+  return cancelled > 0 ? `${base}, ${cancelled} cancelled` : base;
+}
+
+export interface MultiAgentRunRecordDto {
+  id: string;
+  pr_id: string;
+  ran_at: string;
+  completion_label: string;
+  agents: MultiAgentMember[];
+}
+
+export function toMultiAgentRunRecordDto(
+  parent: MultiAgentRunRow,
+  members: MultiAgentMemberRow[],
+): MultiAgentRunRecordDto {
+  return {
+    id: parent.id,
+    pr_id: parent.prId,
+    ran_at: parent.ranAt.toISOString(),
+    completion_label: buildCompletionLabel(members),
+    agents: members.map(toMultiAgentMemberDto),
   };
 }
 

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Finding, Verdict } from './findings.js';
+import { Finding, FindingCategory, Severity, Verdict } from './findings.js';
 import { Intent, SmartDiff } from './brief.js';
 
 /**
@@ -53,6 +53,9 @@ export const ReviewRunResponse = z.object({
   pr_id: z.string(),
   runs: z.array(ReviewRunTarget),
   reviews: z.array(ReviewRecord),
+  /** The `multi_agent_runs` parent id when 2+ agents were targeted (SPEC-04);
+   *  null for the existing single-agent path. */
+  multi_agent_run_id: z.string().nullish(),
 });
 export type ReviewRunResponse = z.infer<typeof ReviewRunResponse>;
 
@@ -63,3 +66,63 @@ export type PrIntentRecord = z.infer<typeof PrIntentRecord>;
 /** Smart-diff response for a PR (the SmartDiff). */
 export const SmartDiffResponse = SmartDiff;
 export type SmartDiffResponse = z.infer<typeof SmartDiffResponse>;
+
+// ---- Multi-agent review (SPEC-04) ----
+
+/** Live/final run status of one member agent run within a multi-agent run. */
+export const RunStatus = z.enum(['running', 'done', 'failed', 'cancelled']);
+export type RunStatus = z.infer<typeof RunStatus>;
+
+/** One member agent's run within a `MultiAgentRunRecord`. */
+export const MultiAgentMember = z.object({
+  run_id: z.string(),
+  agent_id: z.string(),
+  agent_name: z.string(),
+  status: RunStatus,
+  score: z.number().int().nullish(),
+  duration_ms: z.number().int().nullish(),
+  cost_usd: z.number().nullish(),
+});
+export type MultiAgentMember = z.infer<typeof MultiAgentMember>;
+
+/** A persisted `multi_agent_runs` parent grouping its member agent runs. */
+export const MultiAgentRunRecord = z.object({
+  id: z.string(),
+  pr_id: z.string(),
+  ran_at: z.string(),
+  completion_label: z.string(),
+  agents: z.array(MultiAgentMember),
+});
+export type MultiAgentRunRecord = z.infer<typeof MultiAgentRunRecord>;
+
+/** Pre-run time/cost estimate for one agent, derived from its run history. */
+export const PerAgentEstimate = z.object({
+  agent_id: z.string(),
+  time_ms_avg: z.number().nullable(),
+  cost_usd_avg: z.number().nullable(),
+  sample_size: z.number().int(),
+});
+export type PerAgentEstimate = z.infer<typeof PerAgentEstimate>;
+
+/** One agent's verdict cell within a `DisagreementGroup`. */
+export const DisagreementCell = z.object({
+  agent_id: z.string(),
+  agent_name: z.string(),
+  flagged: z.boolean(),
+  severity: Severity.nullish(),
+  confidence: z.number().nullish(),
+  finding_count: z.number().int().nullish(),
+  finding_id: z.string().nullish(),
+});
+export type DisagreementCell = z.infer<typeof DisagreementCell>;
+
+/** One cross-agent grouped location ("Where agents disagree"). */
+export const DisagreementGroup = z.object({
+  file: z.string(),
+  start_line: z.number().int(),
+  end_line: z.number().int(),
+  category: FindingCategory,
+  is_conflict: z.boolean(),
+  cells: z.array(DisagreementCell),
+});
+export type DisagreementGroup = z.infer<typeof DisagreementGroup>;

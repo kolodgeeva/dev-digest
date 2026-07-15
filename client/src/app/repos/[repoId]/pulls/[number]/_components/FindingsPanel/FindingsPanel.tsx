@@ -6,9 +6,9 @@ import React from "react";
 import { useTranslations } from "next-intl";
 import { Toggle, EmptyState } from "@devdigest/ui";
 import type { FindingRecord } from "@devdigest/shared";
-import { FindingCard } from "../FindingCard";
-import { useFindingAction } from "../../../../../../../lib/hooks/reviews";
-import { useCreateEvalCase } from "../../../../../../../lib/hooks/eval";
+import { FindingCard } from "@/components/FindingCard";
+import { useFindingAction } from "@/lib/hooks/reviews";
+import { useCreateEvalCase } from "@/lib/hooks/eval";
 import { KEY_TO_ACTION } from "./constants";
 import { visibleFindings } from "./helpers";
 import { s } from "./styles";
@@ -87,7 +87,7 @@ export function FindingsPanel({
               pending={action.isPending}
               repoFullName={repoFullName}
               headSha={headSha}
-              onAction={(act) => action.mutate({ findingId: f.id, action: act, prId })}
+              onAction={(act, reply) => action.mutate({ findingId: f.id, action: act, prId, reply })}
               onCreateEvalCase={
                 agentId
                   ? () =>

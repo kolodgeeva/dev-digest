@@ -162,3 +162,17 @@ export async function setFindingDismissed(
     .returning();
   return row;
 }
+
+/** Persist the reviewer's free-text reply to a finding. */
+export async function setFindingReply(
+  db: Db,
+  findingId: string,
+  reply: string,
+): Promise<FindingRow | undefined> {
+  const [row] = await db
+    .update(t.findings)
+    .set({ reply })
+    .where(eq(t.findings.id, findingId))
+    .returning();
+  return row;
+}

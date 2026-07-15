@@ -22,6 +22,12 @@ export type ReviewRow = typeof t.reviews.$inferSelect;
 import * as reviewRepo from './repository/review.repo.js';
 import * as runRepo from './repository/run.repo.js';
 import * as pullRepo from './repository/pull.repo.js';
+import * as multiRepo from './repository/multi.repo.js';
+export type {
+  MultiAgentRunRow,
+  MultiAgentMemberRow,
+  RunHistorySample,
+} from './repository/multi.repo.js';
 
 export class ReviewRepository {
   constructor(private db: Db) {}
@@ -140,6 +146,11 @@ export class ReviewRepository {
     return reviewRepo.setFindingDismissed(this.db, findingId, at);
   }
 
+  /** Persist the reviewer's free-text reply to a finding (`reply` action). */
+  setFindingReply(findingId: string, reply: string): Promise<FindingRow | undefined> {
+    return reviewRepo.setFindingReply(this.db, findingId, reply);
+  }
+
   // ---- intent -------------------------------------------------------------
 
   upsertIntent(prId: string, intent: Intent): Promise<void> {
@@ -213,5 +224,47 @@ export class ReviewRepository {
 
   getRunTrace(runId: string): Promise<RunTrace | undefined> {
     return runRepo.getRunTrace(this.db, runId);
+  }
+
+  // ---- multi-agent runs (SPEC-04) -----------------------------------------
+
+  /** The most recently started multi-agent run in the workspace, if any. */
+  latestMultiAgentRun(workspaceId: string): ReturnType<typeof multiRepo.latestMultiAgentRun> {
+    return multiRepo.latestMultiAgentRun(this.db, workspaceId);
+  }
+
+  /** Create a `multi_agent_runs` parent row. Returns its id. */
+  createMultiAgentRun(values: { workspaceId: string; prId: string }): Promise<string> {
+    return multiRepo.createMultiAgentRun(this.db, values);
+  }
+
+  /** Link an already-created `agent_runs` row to its `multi_agent_runs` parent. */
+  linkAgentRunToMulti(runId: string, multiAgentRunId: string): Promise<void> {
+    return multiRepo.linkAgentRunToMulti(this.db, runId, multiAgentRunId);
+  }
+
+  /** The parent row + its member agent_runs (workspace-scoped). */
+  getMultiAgentRun(
+    workspaceId: string,
+    id: string,
+  ): ReturnType<typeof multiRepo.getMultiAgentRun> {
+    return multiRepo.getMultiAgentRun(this.db, workspaceId, id);
+  }
+
+  /** Findings produced by the finished (done/failed) members of a multi-agent run. */
+  findingsForMultiAgentRun(
+    workspaceId: string,
+    multiAgentRunId: string,
+  ): ReturnType<typeof multiRepo.findingsForMultiAgentRun> {
+    return multiRepo.findingsForMultiAgentRun(this.db, workspaceId, multiAgentRunId);
+  }
+
+  /** Bounded (last-5) completed-run history for one agent's estimate, live-id-keyed. */
+  lastDoneRunsForAgent(
+    workspaceId: string,
+    agentId: string,
+    limit?: number,
+  ): ReturnType<typeof multiRepo.lastDoneRunsForAgent> {
+    return multiRepo.lastDoneRunsForAgent(this.db, workspaceId, agentId, limit);
   }
 }

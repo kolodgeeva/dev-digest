@@ -3,8 +3,8 @@ import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import type { FindingRecord } from "@devdigest/shared";
-import prReviewMessages from "../../../../../../../../messages/en/prReview.json";
-import evalMessages from "../../../../../../../../messages/en/eval.json";
+import prReviewMessages from "../../../messages/en/prReview.json";
+import evalMessages from "../../../messages/en/eval.json";
 import { FindingCard } from "./FindingCard";
 
 /* EvalCaseModal (rendered when the "→ eval case" action opens, AC-21) calls
