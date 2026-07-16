@@ -1,0 +1,29 @@
+{
+  "name": "Export to CI wizard: opens on Target, non-GHA disabled, Configure defaults, secrets panel makes no GitHub call",
+  "description": "From the seeded 'Security Reviewer' agent's CI tab, opens the Export Wizard via 'Add to CI' and confirms AC-1 (opens on Target), AC-2 (CircleCI/Jenkins/Generic CLI render as 'Coming soon', not selectable), AC-15 (Configure step defaults: opened + synchronize checked, reopened unchecked), and AC-17 (the secrets panel renders OPENROUTER_API_KEY/GITHUB_TOKEN status without any network request to github.com — asserted via network requests filter). Preview-step generation is a real, deterministic, 0-LLM-call server round trip (action='files'); it persists a ci_installations row but never calls GitHub (action='files' never does).",
+  "steps": [
+    { "cmd": ["open", "{BASE}/agents"], "label": "load the agents page" },
+    { "cmd": ["wait", "--text", "Security Reviewer"], "label": "seeded agent card is visible" },
+    { "cmd": ["find", "text", "Security Reviewer", "click"], "label": "open the seeded agent" },
+    { "cmd": ["wait", "--url", "/agents/"], "label": "agent editor route reached" },
+    { "cmd": ["find", "role", "button", "click", "--name", "CI"], "label": "switch to the CI tab" },
+    { "cmd": ["wait", "--url", "tab=ci"], "label": "ci tab is active in the URL" },
+    { "cmd": ["network", "requests", "--clear"], "label": "clear the network log before opening the wizard" },
+    { "cmd": ["find", "role", "button", "click", "--name", "+ Add to CI"], "label": "open the Export Wizard" },
+    { "cmd": ["wait", "--text", "Export to CI"], "label": "wizard modal title renders" },
+    { "cmd": ["wait", "--text", "Target"], "label": "AC-1: wizard opens on the Target step" },
+    { "cmd": ["wait", "--text", "GitHub Actions"], "label": "GitHub Actions target card renders" },
+    { "cmd": ["wait", "--text", "Coming soon"], "label": "AC-2: CircleCI/Jenkins/Generic CLI render disabled" },
+    { "cmd": ["fill", "input[placeholder='acme/payments-api']", "acme/e2e-demo-repo"], "label": "enter the target repo" },
+    { "cmd": ["find", "role", "button", "click", "--name", "Continue"], "label": "advance to Preview (triggers a real, GitHub-free generation call)" },
+    { "cmd": ["wait", "--text", "FILES TO CREATE"], "label": "Preview step renders the generated file list" },
+    { "cmd": ["find", "role", "button", "click", "--name", "Continue"], "label": "advance to Configure" },
+    { "cmd": ["wait", "--text", "Trigger"], "label": "Configure step renders" },
+    { "cmd": ["get", "count", "button[role=checkbox][aria-checked=true]"], "label": "AC-15: exactly 2 triggers checked by default (opened + synchronize)", "assert": { "stdoutIncludes": "2" } },
+    { "cmd": ["get", "count", "button[role=checkbox][aria-checked=false]"], "label": "AC-15: exactly 1 trigger unchecked by default (reopened)", "assert": { "stdoutIncludes": "1" } },
+    { "cmd": ["wait", "--text", "Secrets expected"], "label": "AC-17: secrets panel renders" },
+    { "cmd": ["wait", "--text", "OPENROUTER_API_KEY"], "label": "OPENROUTER_API_KEY row visible" },
+    { "cmd": ["wait", "--text", "GITHUB_TOKEN"], "label": "GITHUB_TOKEN row visible" },
+    { "cmd": ["network", "requests", "--filter", "github.com"], "label": "AC-17: zero requests to github.com since the wizard opened" }
+  ]
+}

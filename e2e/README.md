@@ -100,3 +100,4 @@ a CI artifact by `.github/workflows/e2e-web.yml`).
 | `05-pr-diff` | PR #482 → Files changed tab → seeded file renders in the diff viewer |
 | `06-onboarding` | `/onboarding` → add-repository form renders (no submit) |
 | `07-settings` | `/settings/api-keys` + `/settings/models` → section titles render |
+| `08-export-to-ci-wizard` | Agent CI tab → "+ Add to CI" → Export Wizard opens on Target (only GitHub Actions selectable) → Preview (real 0-LLM-call generation) → Configure defaults (opened+synchronize checked, reopened not) + secrets panel makes zero GitHub calls |

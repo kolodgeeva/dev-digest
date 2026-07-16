@@ -119,6 +119,26 @@ export interface OpenPrPayload {
   body: string;
 }
 
+/** A completed GitHub Actions workflow run (Export-to-CI ingest, AC-30a). */
+export interface WorkflowRunMeta {
+  /** GitHub Actions run id — the idempotency key for ingest (AC-25a). */
+  runId: number;
+  /** PR number the run was triggered for, when resolvable from the run's payload. */
+  prNumber: number | null;
+  htmlUrl: string;
+  headSha: string;
+  conclusion: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Filter for `listWorkflowRuns` — Export-to-CI ingest only lists completed
+ *  `pull_request` runs (AC-30a). */
+export interface ListWorkflowRunsOptions {
+  event?: string;
+  status?: string;
+}
+
 export interface GitHubClient {
   listPullRequests(repo: RepoRef): Promise<PrMeta[]>;
   getPullRequest(repo: RepoRef, n: number): Promise<PrDetail>;
@@ -132,9 +152,32 @@ export interface GitHubClient {
     input: CreateReviewCommentInput,
   ): Promise<PrReviewComment>;
   openPullRequest(repo: RepoRef, payload: OpenPrPayload): Promise<{ url: string }>;
+  /**
+   * The repo's ACTUAL default branch, read fresh from GitHub (Export-to-CI,
+   * SPEC-04) — never trust a locally-cached value (e.g. `repos.defaultBranch`)
+   * as the base for a new commit/PR; it may be stale or was never synced from
+   * GitHub in the first place, and committing onto a nonexistent branch 404s.
+   */
+  getDefaultBranch(repo: RepoRef): Promise<string>;
   getIssue(repo: RepoRef, n: number): Promise<IssueMeta>;
   /** GET /user — for "posting as @user". */
   currentLogin(): Promise<string>;
+  /**
+   * List completed workflow runs for a repo (Export-to-CI ingest, AC-30a) —
+   * used ONLY behind an explicit user "Refresh" action, never a background
+   * poller. Defaults to `event=pull_request`/`status=completed`.
+   */
+  listWorkflowRuns(repo: RepoRef, opts?: ListWorkflowRunsOptions): Promise<WorkflowRunMeta[]>;
+  /**
+   * Download and return the text contents of `artifactName` (e.g.
+   * `devdigest-result.json`) from a completed workflow run, or `null` if the
+   * run has no such artifact.
+   */
+  downloadRunArtifact(
+    repo: RepoRef,
+    runId: number,
+    artifactName: string,
+  ): Promise<string | null>;
 }
 
 // ---------- Git (simple-git, heavy) ----------
