@@ -47,6 +47,12 @@
     "mergedWarning": "Already merged — review is informational",
     "mergedTooltip": "This PR is already merged; running a review won’t affect the merged code."
   },
+  "agentPicker": {
+    "trigger": "Run Review",
+    "title": "Pick agents to run",
+    "run": "Run multi-agent review ({count})",
+    "noAgents": "No agents yet — create one"
+  },
   "runStatus": {
     "elapsed": "Running · {count} agent(s)",
     "approved": "approved",
@@ -114,6 +120,7 @@
   "timeline": {
     "goToReview": "Jump to this run’s findings below",
     "openTrace": "Open run trace & logs",
+    "goToMultiAgentRun": "View this run's Multi-Agent Review",
     "deleteRun": "Delete run"
   }
 }

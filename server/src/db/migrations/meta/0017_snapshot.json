@@ -1,6 +1,6 @@
 {
-  "id": "b90513e6-ec8d-4cc3-bf5e-a8b1be476c8f",
-  "prevId": "fe2d31d7-1a14-4b02-8131-a0cb2096348f",
+  "id": "05f8eaed-8209-42d6-bd59-aec2b123a58a",
+  "prevId": "b90513e6-ec8d-4cc3-bf5e-a8b1be476c8f",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -796,6 +796,12 @@
         "dismissed_at": {
           "name": "dismissed_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reply": {
+          "name": "reply",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }
@@ -2985,6 +2991,12 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": false
+        },
+        "multi_agent_run_id": {
+          "name": "multi_agent_run_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -3021,6 +3033,19 @@
           "tableTo": "pull_requests",
           "columnsFrom": [
             "pr_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "agent_runs_multi_agent_run_id_multi_agent_runs_id_fk": {
+          "name": "agent_runs_multi_agent_run_id_multi_agent_runs_id_fk",
+          "tableFrom": "agent_runs",
+          "tableTo": "multi_agent_runs",
+          "columnsFrom": [
+            "multi_agent_run_id"
           ],
           "columnsTo": [
             "id"

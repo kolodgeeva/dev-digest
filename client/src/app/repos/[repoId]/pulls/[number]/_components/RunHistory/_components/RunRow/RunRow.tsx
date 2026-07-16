@@ -1,10 +1,12 @@
 "use client";
 
 import React from "react";
+import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Badge, Icon, CircularScore } from "@devdigest/ui";
 import type { RunSummary, FindingRecord } from "@devdigest/shared";
 import { formatCost } from "@/lib/format-cost";
+import { routes } from "@/lib/routes";
 import { RunFindings } from "../RunFindings";
 import { countSeverities, outcomeOf } from "../../helpers";
 
@@ -72,6 +74,7 @@ export function RunRow({
   onDelete?: (runId: string) => void;
 }) {
   const t = useTranslations("prReview");
+  const router = useRouter();
   const o = outcomeOf(r);
   const settled = r.status === "done";
   const counts = findings ? countSeverities(findings) : null;
@@ -137,6 +140,17 @@ export function RunRow({
           </span>
         )}
       </div>
+      {r.multi_agent_run_id && (
+        <button
+          type="button"
+          title={t("timeline.goToMultiAgentRun")}
+          aria-label={t("timeline.goToMultiAgentRun")}
+          onClick={() => router.push(routes.multiAgentRun(r.multi_agent_run_id!))}
+          style={iconBtnStyle}
+        >
+          <Icon.Users size={13} />
+        </button>
+      )}
       <button
         type="button"
         title={t("timeline.openTrace")}

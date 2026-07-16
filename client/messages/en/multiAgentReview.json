@@ -1,0 +1,41 @@
+{
+  "breadcrumb": {
+    "root": "Multi-Agent Review",
+    "configure": "Configure run"
+  },
+  "configure": {
+    "title": "Configure run",
+    "step1": "1  Pull request",
+    "step2": "2  Agents to run",
+    "selectPrPlaceholder": "Select a pull request…",
+    "pickPrFirst": "Pick a pull request first",
+    "selectAll": "Select all",
+    "parallelFanOut": "parallel fan-out",
+    "excludedNote": "+{count} agent(s) with no cost history"
+  },
+  "disagreement": {
+    "title": "Where agents disagree",
+    "onlyConflicts": "Show only conflicts",
+    "conflict": "Conflict",
+    "noFindingHere": "No finding at this location",
+    "emptyNone": "Agents didn’t flag any overlapping locations in this run.",
+    "emptyFiltered": "No conflicts — every agent agrees on every flagged location."
+  },
+  "results": {
+    "title": "Multi-Agent Review",
+    "agentCount": "{count} selected agent(s)",
+    "viewColumns": "Columns",
+    "viewTabs": "Tabs+detail",
+    "cancelAll": "Cancel all",
+    "viewTrace": "View trace",
+    "newRun": "New run",
+    "noFindings": "No findings",
+    "findingCount": "{count} finding(s)",
+    "errorTitle": "Couldn’t load this multi-agent run",
+    "status": {
+      "running": "Running",
+      "cancelled": "Cancelled",
+      "failed": "Failed"
+    }
+  }
+}

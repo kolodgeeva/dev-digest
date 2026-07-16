@@ -121,5 +121,8 @@ export const RunSummary = z.object({
   blockers: z.number().int().nullable(),
   /** Estimated USD cost (tokens × model price); null when no known price. */
   cost_usd: z.number().nullable(),
+  /** Set when this run was one member of a multi-agent run (SPEC-04) — lets
+   *  the PR timeline link to that run's Multi-Agent Review results page. */
+  multi_agent_run_id: z.string().nullable(),
 });
 export type RunSummary = z.infer<typeof RunSummary>;

@@ -14,6 +14,7 @@ import {
   ConfidenceNum,
   Button,
   Markdown,
+  Textarea,
   type Severity,
   type Category,
 } from "@devdigest/ui";
@@ -21,7 +22,7 @@ import type { FindingRecord, FindingActionKind } from "@devdigest/shared";
 import { EvalCaseModal } from "@/components/EvalCaseModal";
 import { SEV_COLOR, SEV_COLOR_FALLBACK } from "./constants";
 import { lineLabel } from "./helpers";
-import { githubBlobUrl } from "../../../../../../../lib/github-urls";
+import { githubBlobUrl } from "@/lib/github-urls";
 import { s } from "./styles";
 
 export function FindingCard({
@@ -65,6 +66,9 @@ export function FindingCard({
   const [expanded, setExpanded] = React.useState(defaultExpanded ?? false);
   const [showEvalModal, setShowEvalModal] = React.useState(false);
   const [savedEvalCase, setSavedEvalCase] = React.useState(false);
+  const [showReplyBox, setShowReplyBox] = React.useState(false);
+  const [replyText, setReplyText] = React.useState("");
+  const [replySent, setReplySent] = React.useState(false);
   const rootRef = React.useRef<HTMLDivElement | null>(null);
   React.useEffect(() => {
     if (!autoFocus) return;
@@ -156,7 +160,56 @@ export function FindingCard({
                 {evalCaseDone || savedEvalCase ? t("finding.evalCaseAdded") : t("finding.addEvalCase")}
               </Button>
             )}
+            <Button
+              kind="ghost"
+              size="sm"
+              icon={replySent ? "Check" : "MessageSquare"}
+              disabled={pending || showReplyBox}
+              onClick={() => setShowReplyBox(true)}
+            >
+              {t("finding.replyToAuthor")}
+            </Button>
+            {/* Learn — non-functional stub (SPEC-04 AC-25): no Memory write. */}
+            <Button kind="ghost" size="sm" icon="Brain" disabled>
+              {t("finding.learn")}
+            </Button>
           </div>
+
+          {showReplyBox && (
+            <div style={s.composer}>
+              <Textarea
+                value={replyText}
+                onChange={setReplyText}
+                placeholder={t("finding.replyPlaceholder")}
+                rows={3}
+              />
+              <div style={s.composerActions}>
+                <Button
+                  kind="primary"
+                  size="sm"
+                  disabled={pending || !replyText.trim()}
+                  onClick={() => {
+                    onAction?.("reply", replyText);
+                    setReplySent(true);
+                    setShowReplyBox(false);
+                    setReplyText("");
+                  }}
+                >
+                  {t("finding.sendReply")}
+                </Button>
+                <Button
+                  kind="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setShowReplyBox(false);
+                    setReplyText("");
+                  }}
+                >
+                  {t("finding.cancel")}
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

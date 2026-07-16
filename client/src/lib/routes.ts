@@ -16,4 +16,9 @@ export const routes = {
   eval: () => "/eval",
   evalDetail: (agentId: string) => `/eval/${agentId}`,
   settings: (section: string) => `/settings/${section}`,
+  /** Smart landing page: redirects to the last multi-agent run, or `new` if none yet. */
+  multiAgentReview: () => "/multi-agent-review",
+  /** Always-fresh Configure-run form — explicit "start a new run" intent. */
+  multiAgentReviewNew: () => "/multi-agent-review/new",
+  multiAgentRun: (id: string) => `/multi-agent-review/${id}`,
 } as const;

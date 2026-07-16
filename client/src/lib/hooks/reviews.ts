@@ -7,7 +7,10 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, API_BASE } from "../api";
 import { notify } from "../toast";
 import type {
+  DisagreementGroup,
   FindingActionKind,
+  MultiAgentMember,
+  PerAgentEstimate,
   PrReviewComment,
   ReviewRecord,
   ReviewRunResponse,
@@ -114,24 +117,86 @@ export function useCreatePrComment(prId: string | null | undefined) {
   });
 }
 
-// ---- Run a review (all enabled agents or a specific agent) ----
+// ---- Run a review (all enabled agents, a specific agent, or an arbitrary subset) ----
 export interface RunReviewInput {
   prId: string;
   agentId?: string;
   all?: boolean;
+  /** An arbitrary subset of agent ids (SPEC-04); 2+ ids starts a multi-agent run. */
+  agentIds?: string[];
 }
 
 export function useRunReview() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ prId, agentId, all }: RunReviewInput) =>
+    mutationFn: ({ prId, agentId, all, agentIds }: RunReviewInput) =>
       api.post<ReviewRunResponse>(`/pulls/${prId}/review`, {
         ...(agentId ? { agentId } : {}),
         ...(all ? { all } : {}),
+        ...(agentIds ? { agentIds } : {}),
       }),
     onSuccess: (_d, { prId }) => {
       qc.invalidateQueries({ queryKey: ["reviews", prId] });
     },
+  });
+}
+
+// ---- Multi-agent review (SPEC-04) ----
+
+export interface MultiAgentRunDetail {
+  id: string;
+  pr_id: string;
+  ran_at: string;
+  completion_label: string;
+  agents: MultiAgentMember[];
+  disagreement: DisagreementGroup[];
+}
+
+/**
+ * A persisted multi-agent run: member statuses/scores/duration/cost + the
+ * "Where agents disagree" block. Polls (server-side source of truth, like
+ * `usePrRuns`/`usePrActiveRuns`) while any member is still `running`, so
+ * status transitions land without a page reload.
+ */
+export function useMultiAgentRun(runId: string | null | undefined) {
+  return useQuery({
+    queryKey: ["multi-agent-run", runId],
+    queryFn: () => api.get<MultiAgentRunDetail>(`/multi-agent-runs/${runId}`),
+    enabled: !!runId,
+    refetchInterval: (query) =>
+      (query.state.data?.agents ?? []).some((a) => a.status === "running") ? 3000 : false,
+  });
+}
+
+/**
+ * Id of the workspace's most recently started multi-agent run, if any — lets
+ * the "Multi-Agent Review" nav item land on the last run instead of always
+ * opening a fresh Configure form. `id: null` when none has ever run.
+ */
+export function useLatestMultiAgentRun() {
+  return useQuery({
+    queryKey: ["multi-agent-run", "latest"],
+    queryFn: () => api.get<{ id: string | null }>(`/multi-agent-runs/latest`),
+  });
+}
+
+/** Pre-run per-agent time/cost estimates for a set of agents on a PR. */
+export function useAgentEstimates(prId: string | null | undefined, agentIds: string[]) {
+  const key = [...agentIds].sort().join(",");
+  return useQuery({
+    queryKey: ["agent-estimates", prId, key],
+    queryFn: () => api.post<PerAgentEstimate[]>(`/pulls/${prId}/agent-estimates`, { agentIds }),
+    enabled: !!prId && agentIds.length > 0,
+  });
+}
+
+/** Cancel every in-flight member run of a multi-agent run ("Cancel all"). */
+export function useCancelAllRuns() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (runId: string) =>
+      api.post<{ ok: boolean }>(`/multi-agent-runs/${runId}/cancel-all`),
+    onSuccess: (_d, runId) => qc.invalidateQueries({ queryKey: ["multi-agent-run", runId] }),
   });
 }
 
@@ -163,7 +228,7 @@ export function useFindingAction() {
 /**
  * Subscribe to a run's SSE event stream. Returns the accumulated RunEvents and a
  * `running` flag (true until the stream closes). Live status for the
- * RunReviewDropdown / Live Log. Multiple runIds are subscribed in parallel.
+ * AgentPicker / Live Log. Multiple runIds are subscribed in parallel.
  */
 export function useRunEvents(runIds: string[]) {
   const [events, setEvents] = React.useState<RunEvent[]>([]);
