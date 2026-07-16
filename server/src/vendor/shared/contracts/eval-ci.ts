@@ -296,6 +296,10 @@ export const CiRun = z.object({
   source: z.string().nullable(),
   agent: z.string().nullish(),
   duration_s: z.number().nullish(),
+  /** "owner/name" of the installation's target repo (AC-28) — resolved via
+   *  the owning `ci_installations` row; null only when the installation was
+   *  since deleted. */
+  repo: z.string().nullish(),
 });
 export type CiRun = z.infer<typeof CiRun>;
 

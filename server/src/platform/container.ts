@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type {
   AuthProvider,
   SecretsProvider,
@@ -23,6 +26,19 @@ import { OpenRouterProvider } from '@devdigest/reviewer-core';
 import { estimateCost } from '../adapters/llm/pricing.js';
 import { PriceBook } from './price-book.js';
 import { ConfigError } from './errors.js';
+
+/**
+ * Absolute path to the bundled `agent-runner` package's ncc-built output
+ * (Export to CI, T9). Resolved relative to THIS file so it works regardless
+ * of cwd: `server/src/platform/container.ts` → repo root → `agent-runner/dist/index.js`.
+ * `dist/` is gitignored and only produced by `cd agent-runner && pnpm build` —
+ * read fresh at export time (never bundled/committed), so a stale/missing
+ * build fails loudly rather than silently shipping an old runner (A3).
+ */
+const RUNNER_BUNDLE_PATH = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '../../../agent-runner/dist/index.js',
+);
 import { AgentsRepository } from '../modules/agents/repository.js';
 import { ReviewRepository } from '../modules/reviews/repository.js';
 import { SkillsRepository } from '../modules/skills/repository.js';
@@ -56,6 +72,9 @@ export interface ContainerOverrides {
   tokenizer?: Tokenizer;
   /** project-context facade (SPEC-01) — tests inject a mock ProjectContext. */
   projectContext?: ProjectContext;
+  /** Export-to-CI (SPEC-04) — override the bundled `agent-runner` reader so
+   *  tests never depend on a real `agent-runner/dist/index.js` build. */
+  readRunnerBundle?: () => string;
 }
 
 export class Container {
@@ -228,6 +247,24 @@ export class Container {
     const openai = await this.llm('openai');
     this._embedder = new OpenAIEmbedder(openai);
     return this._embedder;
+  }
+
+  /**
+   * Read the bundled `agent-runner` CI script (Export to CI, T9) — I/O lives
+   * here, at the composition root, so `modules/ci/helpers.ts#buildCiFiles`
+   * stays a pure function that just takes the text as a parameter. Throws a
+   * CLEAR, actionable error (not a raw ENOENT) when the bundle hasn't been
+   * built yet, per A3.
+   */
+  readRunnerBundle(): string {
+    if (this.overrides.readRunnerBundle) return this.overrides.readRunnerBundle();
+    try {
+      return readFileSync(RUNNER_BUNDLE_PATH, 'utf8');
+    } catch (err) {
+      throw new ConfigError(
+        `agent-runner bundle not found at ${RUNNER_BUNDLE_PATH} — run \`pnpm build\` in agent-runner/ first (${(err as Error).message})`,
+      );
+    }
   }
 
   /**

@@ -31,6 +31,8 @@ import type {
   AuthWorkspace,
   SecretsProvider,
   SecretKey,
+  WorkflowRunMeta,
+  ListWorkflowRunsOptions,
 } from '@devdigest/shared';
 import { parseUnifiedDiff } from './git/diff-parser.js';
 
@@ -180,6 +182,16 @@ export interface MockGitHubOptions {
   login?: string;
   /** Existing inline review comments returned by listReviewComments. */
   comments?: PrReviewComment[];
+  /** Fixture returned by `listWorkflowRuns` (Export-to-CI ingest tests). */
+  workflowRuns?: WorkflowRunMeta[];
+  /** `runId` → artifact text (e.g. a `CiResultArtifact` JSON string); a
+   *  missing/undefined entry simulates a run with no uploaded artifact
+   *  (e.g. the AC-14a guard skipped the runner step). */
+  artifacts?: Record<number, string>;
+  /** Fixture returned by `getDefaultBranch` — defaults to 'main'; set to
+   *  something else to simulate a repo whose real default branch isn't
+   *  'main' (Export-to-CI base-branch resolution tests). */
+  defaultBranch?: string;
 }
 
 export class MockGitHubClient implements GitHubClient {
@@ -285,12 +297,31 @@ export class MockGitHubClient implements GitHubClient {
     return pr ? { url: 'https://github.com/mock/mock/pull/1' } : null;
   }
 
+  async getDefaultBranch(_repo: RepoRef): Promise<string> {
+    return this.opts.defaultBranch ?? 'main';
+  }
+
   async getIssue(_repo: RepoRef, n: number): Promise<IssueMeta> {
     return { number: n, title: `Issue #${n}`, body: 'mock issue', state: 'open' };
   }
 
   async currentLogin(): Promise<string> {
     return this.opts.login ?? 'mock-user';
+  }
+
+  async listWorkflowRuns(
+    _repo: RepoRef,
+    _opts?: ListWorkflowRunsOptions,
+  ): Promise<WorkflowRunMeta[]> {
+    return this.opts.workflowRuns ?? [];
+  }
+
+  async downloadRunArtifact(
+    _repo: RepoRef,
+    runId: number,
+    _artifactName: string,
+  ): Promise<string | null> {
+    return this.opts.artifacts?.[runId] ?? null;
   }
 }
 

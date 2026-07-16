@@ -23,4 +23,12 @@ export const ciRuns = pgTable('ci_runs', {
   costUsd: doublePrecision('cost_usd'),
   githubUrl: text('github_url'),
   source: text('source'),
+  /** GitHub Actions run id — idempotency key for ingest (AC-25a): a workflow
+   *  run already ingested is skipped on re-poll/re-ingest. Nullable so
+   *  pre-existing rows (seeded before this column existed) still read fine. */
+  githubRunId: text('github_run_id'),
+  /** Run duration in ms, from the ingested `CiResultArtifact.duration_ms`
+   *  (AC-28/AC-30) — persisted so the CI Runs page/CI tab render it after a
+   *  page reload, not just at ingest time (root INSIGHTS 2026-07-04). */
+  durationMs: integer('duration_ms'),
 });

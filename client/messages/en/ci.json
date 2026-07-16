@@ -4,7 +4,6 @@
     "emptyBody": "Once you export an agent to CI, every automated review shows up here.",
     "title": "CI Runs",
     "subtitle": "Agent reviews executed inside CI · not local runs",
-    "autoRefresh": "auto-refresh on",
     "refresh": "Refresh",
     "refreshing": "Refreshing…",
     "filters": {
@@ -16,15 +15,19 @@
     "table": {
       "timestamp": "Timestamp",
       "pullRequest": "Pull request",
+      "repo": "Repository",
+      "agent": "Agent",
       "source": "Source",
       "findings": "Findings",
       "cost": "Cost",
-      "status": "Status"
+      "duration": "Duration",
+      "status": "Status",
+      "actions": "Actions"
     },
     "view": "View",
     "status": {
       "succeeded": "Succeeded",
-      "noFindings": "No findings",
+      "no_findings": "No findings",
       "failed": "Failed",
       "running": "Running"
     }
@@ -37,6 +40,7 @@
     "continue": "Continue",
     "install": "Install",
     "installing": "Installing…",
+    "done": "Done",
     "steps": {
       "target": "Target",
       "preview": "Preview",
@@ -51,7 +55,8 @@
       "ghaDesc": "Runs on pull_request events",
       "circleDesc": "config.yml job",
       "jenkinsDesc": "Pipeline stage",
-      "cliDesc": "devdigest review --pr"
+      "cliDesc": "devdigest review --pr",
+      "comingSoon": "Coming soon"
     },
     "recommended": "recommended",
     "repoLabel": "Target repository",
@@ -61,6 +66,18 @@
     "generating": "Generating…",
     "editable": "editable",
     "triggerLabel": "Trigger",
+    "triggers": {
+      "opened": "opened",
+      "synchronize": "synchronize",
+      "reopened": "reopened"
+    },
+    "secretsExpected": "Secrets expected",
+    "secretsCaption": "Not verified — add these to the target repo's Actions secrets before the workflow runs.",
+    "secretStatus": {
+      "notSet": "Not set",
+      "ready": "Ready",
+      "autoProvided": "Auto-provided"
+    },
     "postResultsLabel": "Post results as",
     "postAs": {
       "githubReview": "GitHub review",
@@ -68,37 +85,32 @@
       "none": "None (exit code only)"
     },
     "blockMergeTitle": "Block merge on findings",
-    "blockMergeDesc": "Requires a GitHub App — not available with PAT in local mode",
+    "blockMergeDesc": "Set “Fail CI on” on the CI tab and add a required status check in the target repo's branch protection — no GitHub App needed.",
     "installCardTitle": "Open a PR with these files",
     "installCardBody": "DevDigest opens a PR in {repo} titled “Add DevDigest CI review” with the {count} generated files.",
+    "installCardZipTitle": "Copy files as a zip",
+    "installCardZipBody": "Download every generated file as a .zip and add them to the target repo manually.",
+    "setupDocsLink": "GitHub Action setup docs →",
     "ownerRepo": "owner/repo",
-    "secretNote": "Add {key} to the repo's Actions secrets before the workflow runs."
+    "secretNote": "Add {key} to the repo's Actions secrets before the workflow runs.",
+    "error": "Could not export to CI."
   },
   "ciTab": {
-    "heading": "Continuous Integration",
+    "heading": "CI deployment",
     "subtitle": "Run this agent automatically on pull requests in a target repo.",
     "exportToCi": "Export to CI",
-    "publish": "Publish to CI",
-    "update": "Update CI",
+    "addToCi": "+ Add to CI",
+    "updateConfig": "Update CI config",
+    "addRepository": "+ Add repository",
+    "activeIn": "Active in {count, plural, one {# repo} other {# repos}}",
     "noRepo": "Connect a repository first",
-    "empty": "Not deployed to CI yet. Use “Publish to CI” to open a PR that adds the workflow + agent config.",
-    "installed": "installed {date}"
-  },
-  "publishDialog": {
-    "title": "Publish to CI",
-    "subtitle": "Run {agentName} on every pull request in {repo}",
-    "intro": "Opens a pull request in {repo} adding a GitHub Actions workflow + this agent's config under .devdigest/. On every PR the agent reviews the diff.",
-    "filesLabel": "FILES",
-    "generating": "Generating…",
-    "secretNote": "Add {key} to the repo's Actions secrets before the workflow runs. GITHUB_TOKEN is provided automatically.",
-    "cancel": "Cancel",
-    "publish": "Publish",
-    "publishing": "Publishing…",
-    "republish": "Re-publish (update)",
-    "doneTitle": "Published",
-    "doneBody": "Opened/updated a pull request in {repo} with the workflow + agent config.",
-    "openPr": "View pull request",
-    "close": "Close"
+    "empty": "Not deployed to CI yet. Use “Add to CI” to open a PR that adds the workflow + agent config.",
+    "installed": "installed {date}",
+    "installationsHeading": "Installations",
+    "runHistoryHeading": "Run history",
+    "noRuns": "No CI runs yet for this agent.",
+    "failOnLabel": "Fail CI on",
+    "failOnHint": "When should a CI review block the PR (request changes + fail the status check)? Same field as Config → CI gate."
   },
   "page": {
     "crumb": "CI Runs"

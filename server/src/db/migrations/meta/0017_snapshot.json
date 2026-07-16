@@ -1,6 +1,6 @@
 {
   "id": "05f8eaed-8209-42d6-bd59-aec2b123a58a",
-  "prevId": "fe2d31d7-1a14-4b02-8131-a0cb2096348f",
+  "prevId": "b90513e6-ec8d-4cc3-bf5e-a8b1be476c8f",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2839,6 +2839,18 @@
         "source": {
           "name": "source",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "github_run_id": {
+          "name": "github_run_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "duration_ms": {
+          "name": "duration_ms",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         }
